@@ -1,11 +1,12 @@
 # -*- coding: utf-8 -*-
-"""Fase 4 - Consultas agregadas para el dashboard. Todas exigen token (JWT)."""
+"""Fase 4 - Consultas agregadas para el dashboard. Todas exigen token (JWT).
+Modelo normalizado (3NF): se hace JOIN a los catalogos para agrupar por nombre."""
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from .. import db, security
-from .datos import _SENTIMIENTO_SQL, _armar_filtros_interacciones
+from .datos import _SENTIMIENTO_SQL, _JOINS_INTERACCIONES, _armar_filtros_interacciones
 
 router = APIRouter(
     prefix="/dashboard",
@@ -50,10 +51,11 @@ def usuarios_por_pais():
     """Cuantos usuarios hay por pais (grafica de barras)."""
     return {
         "datos": db.fetch_all(
-            """SELECT COALESCE(lu.pais, '(sin dato)') AS pais, count(*) AS total
+            """SELECT COALESCE(p.nombre, '(sin dato)') AS pais, count(*) AS total
                FROM usuarios u
                LEFT JOIN ubicacion_usuario lu ON lu.id_usuario = u.id_usuario
-               GROUP BY lu.pais
+               LEFT JOIN paises p ON p.id = lu.id_pais
+               GROUP BY COALESCE(p.nombre, '(sin dato)')
                ORDER BY total DESC"""
         )
     }
@@ -99,10 +101,10 @@ def interacciones_por_tema():
     """Top 10 temas por cantidad de interacciones."""
     return {
         "datos": db.fetch_all(
-            """SELECT tema, count(*) AS total
-               FROM interacciones
-               WHERE tema IS NOT NULL AND tema <> ''
-               GROUP BY tema
+            """SELECT tm.nombre AS tema, count(*) AS total
+               FROM interacciones i
+               JOIN temas tm ON tm.id = i.id_tema
+               GROUP BY tm.nombre
                ORDER BY total DESC
                LIMIT %s""",
             (10,),
@@ -115,10 +117,11 @@ def usuarios_por_edad():
     """Cantidad de usuarios por rango de edad, incluidos los no especificados."""
     return {
         "datos": db.fetch_all(
-            """SELECT COALESCE(rango_edad, '(sin dato)') AS rango_edad,
+            """SELECT COALESCE(re.nombre, '(sin dato)') AS rango_edad,
                       count(*) AS total
-               FROM usuarios
-               GROUP BY COALESCE(rango_edad, '(sin dato)')
+               FROM usuarios u
+               LEFT JOIN rangos_edad re ON re.id = u.id_rango_edad
+               GROUP BY COALESCE(re.nombre, '(sin dato)')
                ORDER BY total DESC"""
         )
     }
@@ -135,10 +138,10 @@ def explorar(
 ):
     """Explora interacciones por una categoria permitida y filtros opcionales."""
     expresiones = {
-        "tema": "i.tema",
-        "canal": "i.canal",
-        "tipo": "i.tipo",
-        "idioma": "i.idioma",
+        "tema": "tm.nombre",
+        "canal": "c.nombre",
+        "tipo": "tp.nombre",
+        "idioma": "idm.nombre",
         "dispositivo": "d.nombre",
         "sentimiento": _SENTIMIENTO_SQL,
     }
@@ -154,13 +157,9 @@ def explorar(
         dispositivo, sentimiento, tema, desde, hasta
     )
     datos = db.fetch_all(
-        """SELECT """ + expresion + """ AS categoria, count(*) AS total
-           FROM interacciones i
-           LEFT JOIN dispositivos d ON d.id_dispositivo = i.id_dispositivo"""
-        + where_sql
-        + " GROUP BY categoria HAVING "
-        + expresion
-        + " IS NOT NULL ORDER BY total DESC",
+        "SELECT " + expresion + " AS categoria, count(*) AS total"
+        " FROM interacciones i" + _JOINS_INTERACCIONES + where_sql +
+        " GROUP BY categoria HAVING " + expresion + " IS NOT NULL ORDER BY total DESC",
         params,
     )
     return {"agrupar_por": agrupar_por, "datos": datos}

@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
-"""Fase 4 - API REST de datos. Todas las rutas exigen token (JWT)."""
+"""Fase 4 - API REST de datos. Todas las rutas exigen token (JWT).
+Modelo normalizado (3NF): los textos viven en catalogos; aqui se hace JOIN
+para devolver los NOMBRES, conservando las MISMAS claves de respuesta."""
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -13,17 +15,51 @@ router = APIRouter(
 )
 
 
+# Bucket de sentimiento sobre la columna numerica i.sentimiento
 _SENTIMIENTO_SQL = """CASE
     WHEN i.sentimiento > 0.15 THEN 'positivo'
     WHEN i.sentimiento < -0.15 THEN 'negativo'
     ELSE 'neutral'
 END"""
 
+# JOINs a los catalogos de una interaccion (para nombres y para los filtros)
+_JOINS_INTERACCIONES = (
+    " LEFT JOIN canales c ON c.id = i.id_canal"
+    " LEFT JOIN tipos_interaccion tp ON tp.id = i.id_tipo"
+    " LEFT JOIN temas tm ON tm.id = i.id_tema"
+    " LEFT JOIN idiomas idm ON idm.id = i.id_idioma"
+    " LEFT JOIN dispositivos d ON d.id_dispositivo = i.id_dispositivo"
+)
+
+# Columnas de salida de una interaccion (mismas claves que antes, via JOIN)
+_SELECT_INTERACCION = (
+    "i.id_interaccion, i.id_usuario, i.fecha_hora, c.nombre AS canal,"
+    " tp.nombre AS tipo, tm.nombre AS tema, i.sentimiento, idm.nombre AS idioma,"
+    " d.nombre AS dispositivo, i.reacciones_recibidas"
+)
+
+# JOINs y columnas de un usuario (con su pais si dio consentimiento)
+_JOINS_USUARIO = (
+    " LEFT JOIN rangos_edad re ON re.id = u.id_rango_edad"
+    " LEFT JOIN intereses it ON it.id = u.id_interes"
+    " LEFT JOIN plataformas pl ON pl.id = u.id_plataforma"
+    " LEFT JOIN estatus_usuario est ON est.id = u.id_estatus"
+    " LEFT JOIN ubicacion_usuario lu ON lu.id_usuario = u.id_usuario"
+    " LEFT JOIN paises p ON p.id = lu.id_pais"
+)
+_SELECT_USUARIO = (
+    "u.id_usuario, u.alias, re.nombre AS rango_edad, it.nombre AS interes_principal,"
+    " pl.nombre AS plataforma_principal, u.es_artista, est.nombre AS estatus,"
+    " u.consentimiento_datos, p.nombre AS pais"
+)
+
 
 def _armar_filtros_interacciones(
     dispositivo=None, sentimiento=None, tema=None, desde=None, hasta=None
 ):
-    """Devuelve filtros SQL fijos y valores para enlazar como parametros."""
+    """Devuelve filtros SQL fijos y valores para enlazar como parametros.
+    Usa los alias de _JOINS_INTERACCIONES (d, tm, ...), asi que las consultas
+    que apliquen estos filtros deben incluir esos JOINs."""
     condiciones = []
     params = []
     if dispositivo is not None:
@@ -38,7 +74,7 @@ def _armar_filtros_interacciones(
         condiciones.append("(" + _SENTIMIENTO_SQL + ") = %s")
         params.append(sentimiento)
     if tema is not None:
-        condiciones.append("i.tema ILIKE %s")
+        condiciones.append("tm.nombre ILIKE %s")
         params.append("%" + tema + "%")
     if desde is not None:
         condiciones.append("i.fecha_hora >= %s")
@@ -57,13 +93,8 @@ def listar_usuarios(
     """Lista de usuarios (con su pais si dieron consentimiento), paginada."""
     total = db.fetch_one("SELECT count(*) AS total FROM usuarios")["total"]
     datos = db.fetch_all(
-        """SELECT u.id_usuario, u.alias, u.rango_edad, u.interes_principal,
-                  u.plataforma_principal, u.es_artista, u.estatus,
-                  u.consentimiento_datos, lu.pais
-           FROM usuarios u
-           LEFT JOIN ubicacion_usuario lu ON lu.id_usuario = u.id_usuario
-           ORDER BY u.id_usuario
-           LIMIT %s OFFSET %s""",
+        "SELECT " + _SELECT_USUARIO + " FROM usuarios u" + _JOINS_USUARIO +
+        " ORDER BY u.id_usuario LIMIT %s OFFSET %s",
         (limit, offset),
     )
     return {"total": total, "limit": limit, "offset": offset, "datos": datos}
@@ -79,22 +110,17 @@ def listar_interacciones(
     desde: date = Query(None),
     hasta: date = Query(None),
 ):
-    """Lista de interacciones con el nombre del dispositivo, paginada."""
+    """Lista de interacciones con el nombre de cada catalogo, paginada."""
     where_sql, filtro_params = _armar_filtros_interacciones(
         dispositivo, sentimiento, tema, desde, hasta
     )
-    join_sql = " LEFT JOIN dispositivos d ON d.id_dispositivo = i.id_dispositivo"
     total = db.fetch_one(
-        "SELECT count(*) AS total FROM interacciones i" + join_sql + where_sql,
+        "SELECT count(*) AS total FROM interacciones i" + _JOINS_INTERACCIONES + where_sql,
         filtro_params,
     )["total"]
     datos = db.fetch_all(
-        """SELECT i.id_interaccion, i.id_usuario, i.fecha_hora, i.canal, i.tipo,
-                  i.tema, i.sentimiento, i.idioma, d.nombre AS dispositivo,
-                  i.reacciones_recibidas
-           FROM interacciones i
-           LEFT JOIN dispositivos d ON d.id_dispositivo = i.id_dispositivo
-        """ + where_sql + " ORDER BY i.fecha_hora DESC NULLS LAST LIMIT %s OFFSET %s",
+        "SELECT " + _SELECT_INTERACCION + " FROM interacciones i" + _JOINS_INTERACCIONES +
+        where_sql + " ORDER BY i.fecha_hora DESC NULLS LAST LIMIT %s OFFSET %s",
         filtro_params + (limit, offset),
     )
     return {"total": total, "limit": limit, "offset": offset, "datos": datos}
@@ -104,23 +130,15 @@ def listar_interacciones(
 def obtener_usuario(id_usuario: str):
     """Devuelve el perfil y las 20 interacciones mas recientes del usuario."""
     perfil = db.fetch_one(
-        """SELECT u.id_usuario, u.alias, u.rango_edad, u.interes_principal,
-                  u.plataforma_principal, u.es_artista, u.estatus,
-                  u.consentimiento_datos, lu.pais
-           FROM usuarios u
-           LEFT JOIN ubicacion_usuario lu ON lu.id_usuario = u.id_usuario
-           WHERE u.id_usuario = %s""",
+        "SELECT " + _SELECT_USUARIO + " FROM usuarios u" + _JOINS_USUARIO +
+        " WHERE u.id_usuario = %s",
         (id_usuario,),
     )
     if perfil is None:
         raise HTTPException(status_code=404, detail="Usuario no encontrado")
     interacciones = db.fetch_all(
-        """SELECT id_interaccion, id_usuario, fecha_hora, canal, tipo, tema,
-                  sentimiento, idioma, id_dispositivo, reacciones_recibidas
-           FROM interacciones
-           WHERE id_usuario = %s
-           ORDER BY fecha_hora DESC NULLS LAST
-           LIMIT %s""",
+        "SELECT " + _SELECT_INTERACCION + " FROM interacciones i" + _JOINS_INTERACCIONES +
+        " WHERE i.id_usuario = %s ORDER BY i.fecha_hora DESC NULLS LAST LIMIT %s",
         (id_usuario, 20),
     )
     return {"perfil": perfil, "interacciones": interacciones}
