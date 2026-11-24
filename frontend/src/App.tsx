@@ -1,0 +1,203 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { Activity, ArrowUpRight, BarChart3, Globe2, LockKeyhole, LogOut, MessageSquareText, Radio, Users, Wifi, WifiOff } from 'lucide-react'
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { API_URL, apiFetch, type Interaction, type Kpis, type LiveEvent, WS_URL } from './lib/api'
+
+const TOKEN_KEY = 'community360_access_token'
+
+type ButtonProps = { children: ReactNode; onClick?: () => void; type?: 'button' | 'submit'; variant?: 'primary' | 'ghost'; disabled?: boolean }
+function Button({ children, onClick, type = 'button', variant = 'primary', disabled }: ButtonProps) {
+  return <button type={type} onClick={onClick} disabled={disabled} className={`inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400 disabled:cursor-not-allowed disabled:opacity-50 ${variant === 'primary' ? 'bg-blue-700 text-white hover:bg-blue-600' : 'border border-slate-700 bg-slate-900/70 text-slate-300 hover:border-slate-500 hover:bg-slate-800'}`}>
+    {children}
+  </button>
+}
+
+function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
+  return <section className={`rounded-xl border border-slate-800 bg-[#0c1422] ${className}`}>{children}</section>
+}
+
+function Badge({ children, tone = 'blue' }: { children: ReactNode; tone?: 'blue' | 'amber' | 'slate' }) {
+  const tones = { blue: 'border-blue-500/25 bg-blue-500/10 text-blue-300', amber: 'border-amber-500/25 bg-amber-500/10 text-amber-300', slate: 'border-slate-700 bg-slate-800/70 text-slate-400' }
+  return <span className={`inline-flex items-center rounded-md border px-2 py-1 text-xs font-medium ${tones[tone]}`}>{children}</span>
+}
+
+function Login({ onLogin }: { onLogin: (token: string) => void }) {
+  const [usuario, setUsuario] = useState('')
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(false)
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setError('')
+    setLoading(true)
+    try {
+      const response = await fetch(`${API_URL}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ usuario, password }),
+      })
+      if (response.status === 401) throw new Error('Usuario o contraseña incorrectos')
+      if (!response.ok) throw new Error('No se pudo iniciar sesión. Verifica que la API esté disponible.')
+      const data: { access_token: string; token_type: string; rol: string } = await response.json()
+      localStorage.setItem(TOKEN_KEY, data.access_token)
+      onLogin(data.access_token)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'No se pudo conectar con el servidor.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return <main className="relative grid min-h-screen place-items-center overflow-hidden px-5 py-12">
+    <div className="pointer-events-none absolute -right-40 -top-44 h-[32rem] w-[32rem] rounded-full border border-blue-900/30" />
+    <div className="pointer-events-none absolute -right-24 -top-28 h-[24rem] w-[24rem] rounded-full border border-blue-900/25" />
+    <div className="pointer-events-none absolute bottom-0 left-0 h-72 w-72 bg-blue-950/20 blur-3xl" />
+    <div className="relative w-full max-w-md">
+      <div className="mb-8 flex items-center gap-3">
+        <div className="grid h-11 w-11 place-items-center rounded-xl border border-blue-400/30 bg-blue-500/10 text-blue-300"><Activity size={22} /></div>
+        <div><p className="font-code text-xs text-blue-300">COMMUNITY</p><h1 className="text-xl font-semibold tracking-wide text-white">360</h1></div>
+      </div>
+      <Card className="p-7 sm:p-9">
+        <div className="mb-8"><Badge tone="slate">Panel de gestión</Badge><h2 className="mt-5 text-2xl font-semibold text-white">Inicia sesión</h2><p className="mt-2 text-sm leading-6 text-slate-400">Accede a las métricas y actividad de tu comunidad.</p></div>
+        <form onSubmit={submit} className="space-y-5">
+          <label className="block text-sm font-medium text-slate-300">Usuario
+            <input autoComplete="username" required value={usuario} onChange={e => setUsuario(e.target.value)} className="mt-2 block w-full rounded-lg border border-slate-700 bg-[#080d18] px-3.5 py-3 text-white placeholder:text-slate-600 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20" placeholder="Tu usuario" />
+          </label>
+          <label className="block text-sm font-medium text-slate-300">Contraseña
+            <input autoComplete="current-password" required type="password" value={password} onChange={e => setPassword(e.target.value)} className="mt-2 block w-full rounded-lg border border-slate-700 bg-[#080d18] px-3.5 py-3 text-white placeholder:text-slate-600 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20" placeholder="Tu contraseña" />
+          </label>
+          {error && <p role="alert" className="rounded-lg border border-red-500/30 bg-red-950/30 px-3.5 py-3 text-sm text-red-300">{error}</p>}
+          <Button type="submit" disabled={loading}>{loading ? 'Conectando…' : 'Entrar'}<ArrowUpRight size={16} /></Button>
+        </form>
+        <div className="mt-7 flex items-center gap-2 border-t border-slate-800 pt-5 text-xs text-slate-500"><LockKeyhole size={14} /> Conexión protegida por autenticación</div>
+      </Card>
+    </div>
+  </main>
+}
+
+type DashboardPayload = {
+  kpis: Kpis
+  devices: { nombre: string; total: number }[]
+  countries: { pais: string; total: number }[]
+  dates: { fecha: string; total: number }[]
+  interactions: Interaction[]
+}
+
+function Metric({ title, value, detail, icon, accent = 'blue' }: { title: string; value: string; detail: string; icon: ReactNode; accent?: 'blue' | 'amber' }) {
+  return <Card className="p-5 transition-colors duration-200 hover:border-slate-700">
+    <div className="flex items-start justify-between"><p className="text-sm text-slate-400">{title}</p><span className={`grid h-9 w-9 place-items-center rounded-lg ${accent === 'blue' ? 'bg-blue-500/10 text-blue-300' : 'bg-amber-500/10 text-amber-300'}`}>{icon}</span></div>
+    <p className="mt-5 font-code text-3xl font-medium tracking-tight text-white">{value}</p><p className="mt-2 text-xs text-slate-500">{detail}</p>
+  </Card>
+}
+
+function ChartHeading({ title, hint }: { title: string; hint: string }) {
+  return <div className="mb-5 flex items-center justify-between gap-3"><div><h2 className="text-sm font-semibold text-slate-100">{title}</h2><p className="mt-1 text-xs text-slate-500">{hint}</p></div><BarChart3 size={17} className="text-slate-500" /></div>
+}
+
+function Dashboard({ token, onLogout }: { token: string; onLogout: () => void }) {
+  const [data, setData] = useState<DashboardPayload | null>(null)
+  const [error, setError] = useState('')
+  const [live, setLive] = useState<LiveEvent[]>([])
+  const [liveCount, setLiveCount] = useState(0)
+  const [connected, setConnected] = useState(false)
+  const [reload, setReload] = useState(0)
+  const retries = useRef(0)
+
+  useEffect(() => {
+    const logout = () => onLogout()
+    window.addEventListener('auth:expired', logout)
+    return () => window.removeEventListener('auth:expired', logout)
+  }, [onLogout])
+
+  useEffect(() => {
+    let active = true
+    setError('')
+    Promise.all([
+      apiFetch<Kpis>('/dashboard/kpis', token),
+      apiFetch<{ datos: { nombre: string; total: number }[] }>('/dashboard/interacciones-por-dispositivo', token),
+      apiFetch<{ datos: { pais: string; total: number }[] }>('/dashboard/usuarios-por-pais', token),
+      apiFetch<{ datos: { fecha: string; total: number }[] }>('/dashboard/interacciones-por-fecha', token),
+      apiFetch<{ datos: Interaction[] }>('/datos/interacciones?limit=10', token),
+    ]).then(([kpis, devices, countries, dates, interactions]) => {
+      if (active) setData({ kpis, devices: devices.datos, countries: countries.datos.slice(0, 10), dates: dates.datos, interactions: interactions.datos })
+    }).catch(reason => { if (active) setError(reason instanceof Error ? reason.message : 'No se pudieron cargar los datos.') })
+    return () => { active = false }
+  }, [token, reload])
+
+  useEffect(() => {
+    let socket: WebSocket | null = null
+    let timer: number | undefined
+    let active = true
+    function connect() {
+      if (!active) return
+      socket = new WebSocket(`${WS_URL}/ws/metricas?token=${encodeURIComponent(token)}`)
+      socket.onopen = () => { if (active) { setConnected(true); retries.current = 0 } }
+      socket.onmessage = event => {
+        try {
+          const message = JSON.parse(event.data) as { tipo: string; datos?: Kpis; interaccion?: LiveEvent; evento_num?: number }
+          if (message.tipo === 'kpis' && message.datos) setData(current => current ? { ...current, kpis: message.datos! } : current)
+          if (message.tipo === 'evento_vivo' && message.interaccion) {
+            setLive(current => [message.interaccion!, ...current].slice(0, 8))
+            setLiveCount(current => current + 1)
+          }
+        } catch { /* Ignore malformed frames and keep the live channel open. */ }
+      }
+      socket.onclose = event => {
+        setConnected(false)
+        if (active && event.code === 1008) { onLogout(); return }
+        if (active) { const wait = Math.min(1000 * 2 ** retries.current, 12000); retries.current += 1; timer = window.setTimeout(connect, wait) }
+      }
+      socket.onerror = () => socket?.close()
+    }
+    connect()
+    return () => { active = false; window.clearTimeout(timer); socket?.close() }
+  }, [token, onLogout])
+
+  const format = useMemo(() => new Intl.NumberFormat('es-MX'), [])
+  const kpis = data?.kpis
+  return <main className="min-h-screen">
+    <header className="sticky top-0 z-10 border-b border-slate-800/90 bg-[#080d18]/90 backdrop-blur-xl">
+      <div className="mx-auto flex max-w-[1440px] items-center justify-between px-4 py-4 sm:px-7 lg:px-10">
+        <div className="flex items-center gap-3"><div className="grid h-9 w-9 place-items-center rounded-lg bg-blue-700 text-white"><Activity size={19} /></div><div><h1 className="text-sm font-bold tracking-[0.12em] text-white">COMMUNITY 360</h1><p className="mt-0.5 hidden text-xs text-slate-500 sm:block">Panel de comunidad</p></div></div>
+        <div className="flex items-center gap-3"><Badge tone={connected ? 'blue' : 'slate'}>{connected ? <><Wifi size={13} className="mr-1.5" />En vivo</> : <><WifiOff size={13} className="mr-1.5" />Reconectando</>}</Badge><Button variant="ghost" onClick={onLogout}><LogOut size={15} /><span className="hidden sm:inline">Cerrar sesión</span></Button></div>
+      </div>
+    </header>
+    <div className="mx-auto max-w-[1440px] px-4 py-7 sm:px-7 sm:py-9 lg:px-10">
+      <div className="mb-7 flex flex-wrap items-end justify-between gap-4"><div><p className="text-sm text-blue-300">Resumen general</p><h2 className="mt-1 text-2xl font-semibold tracking-tight text-white sm:text-3xl">Tu comunidad, en contexto.</h2><p className="mt-2 text-sm text-slate-400">Indicadores y conversaciones recientes de la plataforma.</p></div><Button variant="ghost" onClick={() => setReload(value => value + 1)}>Actualizar datos</Button></div>
+      {error && <div role="alert" className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-500/30 bg-red-950/30 px-4 py-3 text-sm text-red-200"><span>{error}</span><button onClick={() => setReload(value => value + 1)} className="cursor-pointer font-semibold text-white underline underline-offset-4">Reintentar</button></div>}
+      {!data && !error && <div className="mb-6 rounded-lg border border-slate-800 bg-slate-900/40 px-4 py-5 text-sm text-slate-400" role="status">Cargando métricas…</div>}
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Metric title="Usuarios" value={kpis ? format.format(kpis.total_usuarios) : '—'} detail="Usuarios registrados" icon={<Users size={18} />} />
+        <Metric title="Interacciones" value={kpis ? format.format(kpis.total_interacciones) : '—'} detail="Registros en la plataforma" icon={<MessageSquareText size={18} />} />
+        <Metric title="Dispositivos" value={kpis ? format.format(kpis.total_dispositivos) : '—'} detail="Dispositivos registrados" icon={<Radio size={18} />} />
+        <Metric title="Consentimiento" value={kpis ? `${kpis.porcentaje_consentimiento.toFixed(1)}%` : '—'} detail={kpis ? `${format.format(kpis.usuarios_con_consentimiento)} usuarios` : 'Usuarios con consentimiento'} icon={<LockKeyhole size={18} />} accent="amber" />
+      </div>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Metric title="Sentimiento promedio" value={kpis ? kpis.sentimiento_promedio.toFixed(3) : '—'} detail="Promedio de interacciones" icon={<Activity size={18} />} accent="amber" />
+        <Card className="flex items-center justify-between gap-4 p-5 sm:col-span-1 lg:col-span-3"><div><div className="flex items-center gap-2 text-sm text-slate-400"><span className={`h-2 w-2 rounded-full ${connected ? 'animate-pulse bg-emerald-400' : 'bg-slate-600'}`} />Actividad en vivo</div><p className="mt-2 font-code text-3xl font-medium text-white">{format.format(liveCount)}</p><p className="mt-1 text-xs text-slate-500">Eventos recibidos en esta sesión</p></div><div className="hidden h-16 w-16 place-items-center rounded-full border border-blue-500/20 bg-blue-500/5 text-blue-300 sm:grid"><Activity size={25} /></div></Card>
+      </div>
+      <div className="mt-7 grid gap-4 lg:grid-cols-2">
+        <Card className="p-5 sm:p-6"><ChartHeading title="Interacciones por dispositivo" hint="Distribución por dispositivo" />{data && data.devices.length ? <div className="h-64"><ResponsiveContainer width="100%" height="100%"><BarChart data={data.devices} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}><CartesianGrid stroke="#1e293b" vertical={false} /><XAxis dataKey="nombre" tick={{ fill: '#94a3b8', fontSize: 11 }} axisLine={false} tickLine={false} /><YAxis allowDecimals={false} tick={{ fill: '#64748b', fontSize: 11 }} axisLine={false} tickLine={false} /><Tooltip contentStyle={{ background: '#101a2a', border: '1px solid #263449', borderRadius: 8, color: '#e2e8f0' }} /><Bar dataKey="total" name="Interacciones" radius={[5, 5, 0, 0]}>{data.devices.map((_, i) => <Cell key={i} fill={i === 0 ? '#3B82F6' : '#1E40AF'} />)}</Bar></BarChart></ResponsiveContainer></div> : <EmptyChart loaded={!!data} />}</Card>
+        <Card className="p-5 sm:p-6"><ChartHeading title="Usuarios por país" hint="Los diez países con más usuarios" />{data && data.countries.length ? <div className="h-64"><ResponsiveContainer width="100%" height="100%"><BarChart data={data.countries} layout="vertical" margin={{ top: 0, right: 8, left: 0, bottom: 0 }}><CartesianGrid stroke="#1e293b" horizontal={false} /><XAxis type="number" allowDecimals={false} tick={{ fill: '#64748b', fontSize: 11 }} axisLine={false} tickLine={false} /><YAxis type="category" dataKey="pais" width={94} tick={{ fill: '#94a3b8', fontSize: 11 }} axisLine={false} tickLine={false} /><Tooltip contentStyle={{ background: '#101a2a', border: '1px solid #263449', borderRadius: 8, color: '#e2e8f0' }} /><Bar dataKey="total" name="Usuarios" fill="#3B82F6" radius={[0, 5, 5, 0]} /></BarChart></ResponsiveContainer></div> : <EmptyChart loaded={!!data} />}</Card>
+        <Card className="p-5 sm:p-6"><ChartHeading title="Interacciones por fecha" hint="Actividad diaria registrada" />{data && data.dates.length ? <div className="h-64"><ResponsiveContainer width="100%" height="100%"><AreaChart data={data.dates} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}><defs><linearGradient id="dateFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#3B82F6" stopOpacity={0.3} /><stop offset="95%" stopColor="#3B82F6" stopOpacity={0} /></linearGradient></defs><CartesianGrid stroke="#1e293b" vertical={false} /><XAxis dataKey="fecha" tick={{ fill: '#64748b', fontSize: 10 }} axisLine={false} tickLine={false} minTickGap={22} /><YAxis allowDecimals={false} tick={{ fill: '#64748b', fontSize: 11 }} axisLine={false} tickLine={false} /><Tooltip contentStyle={{ background: '#101a2a', border: '1px solid #263449', borderRadius: 8, color: '#e2e8f0' }} /><Area type="monotone" dataKey="total" name="Interacciones" stroke="#3B82F6" strokeWidth={2} fill="url(#dateFill)" /></AreaChart></ResponsiveContainer></div> : <EmptyChart loaded={!!data} />}</Card>
+        <Card className="p-5 sm:p-6"><div className="mb-5 flex items-start justify-between"><div><h2 className="text-sm font-semibold text-slate-100">Actividad en vivo</h2><p className="mt-1 text-xs text-slate-500">Eventos recientes del canal en tiempo real</p></div><Badge tone="amber">Simulado</Badge></div>{live.length ? <ul className="space-y-2" aria-live="polite">{live.map((item, i) => <li key={`${item.usuario}-${i}`} className="flex items-center justify-between gap-3 rounded-lg border border-slate-800/80 bg-[#09111e] px-3 py-2.5"><div className="min-w-0"><p className="truncate text-sm font-medium text-slate-200">{item.usuario}<span className="font-normal text-slate-500"> · {item.tema}</span></p><p className="mt-1 truncate text-xs text-slate-500">{item.canal} / {item.dispositivo}</p></div><span className={`shrink-0 font-code text-xs ${item.sentimiento >= 0 ? 'text-emerald-400' : 'text-amber-400'}`}>{item.sentimiento.toFixed(3)}</span></li>)}</ul> : <div className="grid h-52 place-items-center rounded-lg border border-dashed border-slate-800 text-center"><div><Globe2 size={22} className="mx-auto text-slate-600" /><p className="mt-3 text-sm text-slate-400">Esperando eventos</p><p className="mt-1 text-xs text-slate-600">Aparecerán aquí al llegar</p></div></div>}</Card>
+      </div>
+      <Card className="mt-4 overflow-hidden">
+        <div className="flex items-center justify-between gap-3 px-5 py-4 sm:px-6"><div><h2 className="text-sm font-semibold text-slate-100">Últimas interacciones</h2><p className="mt-1 text-xs text-slate-500">Registros más recientes recibidos de la API</p></div><Badge>{data ? `${data.interactions.length} registros` : 'Cargando'}</Badge></div>
+        <div className="overflow-x-auto"><table className="w-full min-w-[780px] border-collapse text-left text-sm"><thead className="border-y border-slate-800 bg-slate-900/40 text-xs text-slate-500"><tr>{['Fecha', 'Usuario', 'Canal', 'Tema', 'Dispositivo', 'Sentimiento', 'Reacciones'].map(item => <th key={item} className="px-5 py-3 font-medium">{item}</th>)}</tr></thead><tbody className="divide-y divide-slate-800/70">{data?.interactions.map(item => <tr key={item.id_interaccion} className="transition-colors hover:bg-slate-900/40"><td className="whitespace-nowrap px-5 py-3.5 font-code text-xs text-slate-400">{item.fecha_hora ? new Date(item.fecha_hora).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' }) : '—'}</td><td className="px-5 py-3.5 text-slate-300">{item.id_usuario}</td><td className="px-5 py-3.5"><Badge tone="slate">{item.canal}</Badge></td><td className="px-5 py-3.5 text-slate-300">{item.tema}</td><td className="px-5 py-3.5 text-slate-400">{item.dispositivo ?? '—'}</td><td className={`px-5 py-3.5 font-code text-xs ${item.sentimiento >= 0 ? 'text-emerald-400' : 'text-amber-400'}`}>{item.sentimiento.toFixed(3)}</td><td className="px-5 py-3.5 font-code text-xs text-slate-400">{format.format(item.reacciones_recibidas)}</td></tr>)}</tbody></table>{data?.interactions.length === 0 && <div className="px-5 py-10 text-center text-sm text-slate-500">No hay interacciones registradas.</div>}</div>
+      </Card>
+      <footer className="mt-8 flex items-center justify-between border-t border-slate-800/70 pt-4 text-xs text-slate-600"><span>COMMUNITY 360</span><span>Datos conectados a la API</span></footer>
+    </div>
+  </main>
+}
+
+function EmptyChart({ loaded }: { loaded: boolean }) {
+  return <div className="grid h-64 place-items-center text-sm text-slate-500">{loaded ? 'Sin datos disponibles.' : 'Cargando datos…'}</div>
+}
+
+export default function App() {
+  const [token, setToken] = useState(() => localStorage.getItem(TOKEN_KEY))
+  const logout = useCallback(() => { localStorage.removeItem(TOKEN_KEY); setToken(null) }, [])
+  return token ? <Dashboard token={token} onLogout={logout} /> : <Login onLogin={setToken} />
+}

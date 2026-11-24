@@ -1,0 +1,49 @@
+export const API_URL = 'http://localhost:8000'
+export const WS_URL = 'ws://localhost:8000'
+
+export type Kpis = {
+  total_usuarios: number
+  total_interacciones: number
+  total_dispositivos: number
+  usuarios_con_consentimiento: number
+  porcentaje_consentimiento: number
+  sentimiento_promedio: number
+}
+
+export type Interaction = {
+  id_interaccion: number
+  id_usuario: number
+  fecha_hora: string
+  canal: string
+  tipo: string
+  tema: string
+  sentimiento: number
+  idioma: string
+  dispositivo: string | null
+  reacciones_recibidas: number
+}
+
+export type LiveEvent = {
+  usuario: string
+  dispositivo: string
+  canal: string
+  tema: string
+  sentimiento: number
+}
+
+export async function apiFetch<T>(path: string, token: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`${API_URL}${path}`, {
+    ...init,
+    headers: {
+      ...(init?.headers ?? {}),
+      Authorization: `Bearer ${token}`,
+      ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+    },
+  })
+  if (response.status === 401) {
+    window.dispatchEvent(new Event('auth:expired'))
+    throw new Error('La sesión expiró. Inicia sesión de nuevo.')
+  }
+  if (!response.ok) throw new Error(`No se pudo cargar la información (${response.status}).`)
+  return response.json() as Promise<T>
+}

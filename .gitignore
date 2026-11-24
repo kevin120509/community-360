@@ -3,3 +3,8 @@ __pycache__/
 *.pyc
 datos/limpios/
 graphify-out/cache/
+
+# Frontend (React / Vite)
+node_modules/
+frontend/dist/
+*.local
