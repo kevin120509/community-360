@@ -21,6 +21,15 @@ function Badge({ children, tone = 'blue' }: { children: ReactNode; tone?: 'blue'
   return <span className={`inline-flex items-center rounded-md border px-2 py-1 text-xs font-medium ${tones[tone]}`}>{children}</span>
 }
 
+function QuickQuestionRow({ label, items }: { label: string; items: { text: string; active: boolean; onClick: () => void }[] }) {
+  return <div className="quick-questions" aria-label={label}>
+    <span className="quick-questions-label">{label}</span>
+    <div className="quick-questions-chips">
+      {items.map(item => <button key={item.text} type="button" className={`quick-question-chip${item.active ? ' is-active' : ''}`} aria-pressed={item.active} onClick={item.onClick}>{item.text}</button>)}
+    </div>
+  </div>
+}
+
 function Login({ onLogin }: { onLogin: (token: string) => void }) {
   const [usuario, setUsuario] = useState('')
   const [password, setPassword] = useState('')
@@ -219,6 +228,15 @@ function InteractionsSection({ token, format }: { token: string; format: Intl.Nu
     setTo('')
   }
 
+  function applyQuickFilter(next: { device?: string; sentiment?: string }) {
+    setDevice(next.device ?? '')
+    setSentiment(next.sentiment ?? '')
+    setTopic('')
+    setDebouncedTopic('')
+    setFrom('')
+    setTo('')
+  }
+
   function exportCsv() {
     if (!rows.length) return
     const headers = ['id_interaccion', 'id_usuario', 'fecha_hora', 'canal', 'tipo', 'tema', 'sentimiento', 'idioma', 'dispositivo', 'reacciones_recibidas']
@@ -247,6 +265,13 @@ function InteractionsSection({ token, format }: { token: string; format: Intl.Nu
         <div><h2 className="text-sm font-semibold text-slate-100">Últimas interacciones</h2><p className="mt-1 text-xs text-slate-500">Filtra registros y selecciona una fila para ver el perfil</p></div>
         <Badge>{loading ? 'Cargando' : `${rows.length} registros`}</Badge>
       </div>
+      <QuickQuestionRow label="Atajos:" items={[
+        { text: 'Todas', active: !device && !sentiment && !topic && !from && !to, onClick: () => applyQuickFilter({}) },
+        { text: 'Positivas', active: sentiment === 'positivo' && !device && !topic && !from && !to, onClick: () => applyQuickFilter({ sentiment: 'positivo' }) },
+        { text: 'Negativas', active: sentiment === 'negativo' && !device && !topic && !from && !to, onClick: () => applyQuickFilter({ sentiment: 'negativo' }) },
+        { text: 'Android', active: device === 'Android' && !sentiment && !topic && !from && !to, onClick: () => applyQuickFilter({ device: 'Android' }) },
+        { text: 'iOS', active: device === 'iOS' && !sentiment && !topic && !from && !to, onClick: () => applyQuickFilter({ device: 'iOS' }) },
+      ]} />
       <div className="interaction-filters" aria-label="Filtros de interacciones">
         <label>Dispositivo<select className={inputClass} value={device} onChange={event => setDevice(event.target.value)}><option value="">Todos</option>{devices.map(item => <option key={item.id_dispositivo} value={item.nombre}>{item.nombre}</option>)}</select></label>
         <label>Sentimiento<select className={inputClass} value={sentiment} onChange={event => setSentiment(event.target.value)}><option value="">Todos</option><option value="positivo">Positivo</option><option value="neutral">Neutral</option><option value="negativo">Negativo</option></select></label>
@@ -341,12 +366,33 @@ function ExploreSection({ token, reducedMotion }: { token: string; reducedMotion
   }
 
   const inputClass = 'interaction-filter-control'
+  function applyQuickQuestion(nextGroupBy: ExploreGroupBy, nextSentiment = '') {
+    setGroupBy(nextGroupBy)
+    setDevice('')
+    setSentiment(nextSentiment)
+    setTopic('')
+    setDebouncedTopic('')
+    setFrom('')
+    setTo('')
+  }
+
+  function isQuickQuestionActive(expectedGroupBy: ExploreGroupBy, expectedSentiment = '') {
+    return groupBy === expectedGroupBy && sentiment === expectedSentiment && !device && !topic && !from && !to
+  }
+
   return <div className="explore-section space-y-4">
     <Card className="data-table-card overflow-hidden">
       <div className="interaction-card-heading flex items-center justify-between gap-3 px-5 py-4 sm:px-6">
         <div><h2 className="text-sm font-semibold text-slate-100">Explorar datos</h2><p className="mt-1 text-xs text-slate-500">Configura la agrupación y los filtros de tu consulta</p></div>
         <Badge>{loading ? 'Cargando' : `${rows.length} categorías`}</Badge>
       </div>
+      <QuickQuestionRow label="Preguntas rápidas:" items={[
+        { text: '¿Por qué canal hablan más?', active: isQuickQuestionActive('canal'), onClick: () => applyQuickQuestion('canal') },
+        { text: '¿De qué se quejan?', active: isQuickQuestionActive('tema', 'negativo'), onClick: () => applyQuickQuestion('tema', 'negativo') },
+        { text: '¿Qué temas gustan?', active: isQuickQuestionActive('tema', 'positivo'), onClick: () => applyQuickQuestion('tema', 'positivo') },
+        { text: '¿Qué tipos de interacción hay?', active: isQuickQuestionActive('tipo'), onClick: () => applyQuickQuestion('tipo') },
+        { text: '¿Desde qué dispositivo?', active: isQuickQuestionActive('dispositivo'), onClick: () => applyQuickQuestion('dispositivo') },
+      ]} />
       <div className="interaction-filters explore-filters" aria-label="Filtros de exploración">
         <label>Agrupar por<select className={inputClass} value={groupBy} onChange={event => setGroupBy(event.target.value as ExploreGroupBy)}><option value="tema">Tema</option><option value="canal">Canal</option><option value="tipo">Tipo</option><option value="idioma">Idioma</option><option value="dispositivo">Dispositivo</option><option value="sentimiento">Sentimiento</option></select></label>
         <label>Dispositivo<select className={inputClass} value={device} onChange={event => setDevice(event.target.value)}><option value="">Todos</option>{devices.map(item => <option key={item.id_dispositivo} value={item.nombre}>{item.nombre}</option>)}</select></label>
