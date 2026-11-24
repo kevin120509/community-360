@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
 import { Activity, ArrowUpRight, BarChart3, Globe2, LockKeyhole, LogOut, MessageSquareText, Radio, Users, Wifi, WifiOff } from 'lucide-react'
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { API_URL, apiFetch, type Interaction, type Kpis, type LiveEvent, WS_URL } from './lib/api'
@@ -12,8 +12,8 @@ function Button({ children, onClick, type = 'button', variant = 'primary', disab
   </button>
 }
 
-function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
-  return <section className={`dashboard-card rounded-2xl border border-slate-800/80 bg-[#0c1422] ${className}`}>{children}</section>
+function Card({ children, className = '', style }: { children: ReactNode; className?: string; style?: CSSProperties }) {
+  return <section style={style} className={`dashboard-card rounded-2xl border border-slate-800/80 bg-[#0c1422] ${className}`}>{children}</section>
 }
 
 function Badge({ children, tone = 'blue' }: { children: ReactNode; tone?: 'blue' | 'amber' | 'slate' }) {
@@ -84,10 +84,51 @@ type DashboardPayload = {
   interactions: Interaction[]
 }
 
-function Metric({ title, value, detail, icon, accent = 'blue' }: { title: string; value: string; detail: string; icon: ReactNode; accent?: 'blue' | 'amber' }) {
-  return <Card className="metric-card p-5 transition-colors duration-200 hover:border-slate-700">
+function useReducedMotion() {
+  const [reduced, setReduced] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const update = () => setReduced(media.matches)
+    media.addEventListener('change', update)
+    return () => media.removeEventListener('change', update)
+  }, [])
+  return reduced
+}
+
+function useCountUp(target: number, decimals: number, enabled: boolean, reducedMotion: boolean) {
+  const [value, setValue] = useState(reducedMotion || !enabled ? target : 0)
+  useEffect(() => {
+    if (!enabled || reducedMotion) { setValue(target); return }
+    let frame = 0
+    let start: number | null = null
+    const initial = 0
+    const duration = 900
+    const tick = (now: number) => {
+      if (start === null) start = now
+      const progress = Math.min((now - start) / duration, 1)
+      const eased = 1 - (1 - progress) ** 3
+      setValue(initial + (target - initial) * eased)
+      if (progress < 1) frame = requestAnimationFrame(tick)
+    }
+    frame = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(frame)
+  }, [target, enabled, reducedMotion])
+  return Number(value.toFixed(decimals))
+}
+
+function Metric({ title, value, detail, icon, accent = 'blue', loading = false, order = 0, reducedMotion = false }: { title: string; value: number | null; detail: string; icon: ReactNode; accent?: 'blue' | 'amber'; loading?: boolean; order?: number; reducedMotion?: boolean }) {
+  const animated = useCountUp(value ?? 0, title === 'Sentimiento promedio' ? 3 : title === 'Consentimiento' ? 1 : 0, value !== null, reducedMotion)
+  const shown = value === null ? '—' : title === 'Consentimiento' ? `${animated.toFixed(1)}%` : title === 'Sentimiento promedio' ? animated.toFixed(3) : new Intl.NumberFormat('es-MX').format(animated)
+  return <Card style={{ '--stagger-index': order } as CSSProperties} className={`metric-card p-5 transition-colors duration-200 hover:border-slate-700 ${loading ? 'skeleton-card' : 'reveal-card'}`}>
     <div className="flex items-start justify-between"><p className="text-sm text-slate-400">{title}</p><span className={`grid h-9 w-9 place-items-center rounded-lg ${accent === 'blue' ? 'bg-blue-500/10 text-blue-300' : 'bg-amber-500/10 text-amber-300'}`}>{icon}</span></div>
-    <p className="mt-5 font-code text-3xl font-medium tracking-tight text-white">{value}</p><p className="mt-2 text-xs text-slate-500">{detail}</p>
+    <p className={`mt-5 font-code text-3xl font-medium tracking-tight text-white ${loading ? 'skeleton-line skeleton-number' : ''}`}>{loading ? '' : shown}</p><p className={`mt-2 text-xs text-slate-500 ${loading ? 'skeleton-line skeleton-detail' : ''}`}>{loading ? '' : detail}</p>
+  </Card>
+}
+
+function ChartSkeleton({ title, hint, order, reducedMotion }: { title: string; hint: string; order: number; reducedMotion: boolean }) {
+  return <Card style={{ '--stagger-index': order } as CSSProperties} className={`chart-card p-5 sm:p-6 ${reducedMotion ? '' : 'skeleton-card'}`}>
+    <ChartHeading title={title} hint={hint} />
+    <div className="skeleton-chart" aria-hidden="true"><span /><span /><span /><span /><span /></div>
   </Card>
 }
 
@@ -102,7 +143,18 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
   const [liveCount, setLiveCount] = useState(0)
   const [connected, setConnected] = useState(false)
   const [reload, setReload] = useState(0)
+  const [splashMounted, setSplashMounted] = useState(true)
+  const [splashExiting, setSplashExiting] = useState(false)
   const retries = useRef(0)
+  const reducedMotion = useReducedMotion()
+
+  useEffect(() => {
+    if (!data && !error) return
+    if (reducedMotion || error) { setSplashMounted(false); return }
+    setSplashExiting(true)
+    const timer = window.setTimeout(() => setSplashMounted(false), 650)
+    return () => window.clearTimeout(timer)
+  }, [Boolean(data), error, reducedMotion])
 
   useEffect(() => {
     const logout = () => onLogout()
@@ -157,6 +209,11 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
   const format = useMemo(() => new Intl.NumberFormat('es-MX'), [])
   const kpis = data?.kpis
   return <>
+    {!error && splashMounted && <div className={`dashboard-splash ${splashExiting ? 'dashboard-splash-exit' : ''}`} role="status" aria-live="polite">
+      <div className="splash-brand"><div className="splash-logo"><Activity size={30} /></div><p>COMMUNITY <span>360</span></p></div>
+      <div className="splash-progress" aria-hidden="true"><span /></div>
+      <p className="splash-caption">Cargando panel...</p>
+    </div>}
     <a href="#dashboard-main" className="skip-link">Saltar al contenido principal</a>
     <main id="dashboard-main" tabIndex={-1} className="dashboard-shell min-h-screen">
     <header className="dashboard-header sticky top-0 z-10 border-b border-slate-800/90 bg-[#080d18]/90 backdrop-blur-xl">
@@ -168,22 +225,34 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
     <div className="dashboard-content mx-auto max-w-[1440px] px-4 py-7 sm:px-7 sm:py-9 lg:px-10">
       <div className="dashboard-intro mb-7 flex flex-wrap items-end justify-between gap-4"><div><p className="section-eyebrow text-sm text-blue-300">COMMUNITY 360 <span aria-hidden="true">/</span> RESUMEN</p><h2 className="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-3xl">La actividad de tu comunidad</h2><p className="mt-2 text-sm text-slate-400">Indicadores y conversaciones recientes de la plataforma.</p></div><Button variant="ghost" onClick={() => setReload(value => value + 1)}>Actualizar datos</Button></div>
       {error && <div role="alert" className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-500/30 bg-red-950/30 px-4 py-3 text-sm text-red-200"><span>{error}</span><button onClick={() => setReload(value => value + 1)} className="cursor-pointer font-semibold text-white underline underline-offset-4">Reintentar</button></div>}
-      {!data && !error && <div className="mb-6 rounded-lg border border-slate-800 bg-slate-900/40 px-4 py-5 text-sm text-slate-400" role="status">Cargando métricas…</div>}
       <div className="metric-grid grid grid-cols-2 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Metric title="Usuarios" value={kpis ? format.format(kpis.total_usuarios) : '—'} detail="Usuarios registrados" icon={<Users size={18} />} />
-        <Metric title="Interacciones" value={kpis ? format.format(kpis.total_interacciones) : '—'} detail="Registros en la plataforma" icon={<MessageSquareText size={18} />} />
-        <Metric title="Dispositivos" value={kpis ? format.format(kpis.total_dispositivos) : '—'} detail="Dispositivos registrados" icon={<Radio size={18} />} />
-        <Metric title="Consentimiento" value={kpis ? `${kpis.porcentaje_consentimiento.toFixed(1)}%` : '—'} detail={kpis ? `${format.format(kpis.usuarios_con_consentimiento)} usuarios` : 'Usuarios con consentimiento'} icon={<LockKeyhole size={18} />} accent="amber" />
+        {!data && !error ? <>
+          <Metric title="Usuarios" value={null} detail="" icon={<Users size={18} />} loading order={0} />
+          <Metric title="Interacciones" value={null} detail="" icon={<MessageSquareText size={18} />} loading order={1} />
+          <Metric title="Dispositivos" value={null} detail="" icon={<Radio size={18} />} loading order={2} />
+          <Metric title="Consentimiento" value={null} detail="" icon={<LockKeyhole size={18} />} accent="amber" loading order={3} />
+        </> : <>
+          <Metric title="Usuarios" value={kpis?.total_usuarios ?? null} detail="Usuarios registrados" icon={<Users size={18} />} order={0} reducedMotion={reducedMotion} />
+          <Metric title="Interacciones" value={kpis?.total_interacciones ?? null} detail="Registros en la plataforma" icon={<MessageSquareText size={18} />} order={1} reducedMotion={reducedMotion} />
+          <Metric title="Dispositivos" value={kpis?.total_dispositivos ?? null} detail="Dispositivos registrados" icon={<Radio size={18} />} order={2} reducedMotion={reducedMotion} />
+          <Metric title="Consentimiento" value={kpis?.porcentaje_consentimiento ?? null} detail={kpis ? `${format.format(kpis.usuarios_con_consentimiento)} usuarios` : 'Usuarios con consentimiento'} icon={<LockKeyhole size={18} />} accent="amber" order={3} reducedMotion={reducedMotion} />
+        </>}
       </div>
       <div className="metric-grid mt-3 grid grid-cols-2 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Metric title="Sentimiento promedio" value={kpis ? kpis.sentimiento_promedio.toFixed(3) : '—'} detail="Promedio de interacciones" icon={<Activity size={18} />} accent="amber" />
-        <Card className="live-card col-span-2 flex items-center justify-between gap-4 p-5 sm:col-span-1 lg:col-span-3"><div><div className="flex items-center gap-2 text-sm text-slate-400"><span className={`h-2 w-2 rounded-full ${connected ? 'animate-pulse bg-emerald-400' : 'bg-slate-600'}`} />Actividad en vivo</div><p className="mt-2 font-code text-3xl font-medium text-white">{format.format(liveCount)}</p><p className="mt-1 text-xs text-slate-500">Eventos recibidos en esta sesión</p></div><div className="hidden h-16 w-16 place-items-center rounded-full border border-blue-500/20 bg-blue-500/5 text-blue-300 sm:grid"><Activity size={25} /></div></Card>
+        {!data && !error ? <Metric title="Sentimiento promedio" value={null} detail="" icon={<Activity size={18} />} accent="amber" loading order={4} /> : <Metric title="Sentimiento promedio" value={kpis?.sentimiento_promedio ?? null} detail="Promedio de interacciones" icon={<Activity size={18} />} accent="amber" order={4} reducedMotion={reducedMotion} />}
+        <Card style={{ '--stagger-index': 5 } as CSSProperties} className="live-card reveal-card col-span-2 flex items-center justify-between gap-4 p-5 sm:col-span-1 lg:col-span-3"><div><div className="flex items-center gap-2 text-sm text-slate-400"><span className={`live-indicator h-2 w-2 rounded-full ${connected ? 'bg-emerald-400' : 'bg-slate-600'}`} />Actividad en vivo</div><p key={liveCount} className="live-count mt-2 font-code text-3xl font-medium text-white">{format.format(liveCount)}</p><p className="mt-1 text-xs text-slate-500">Eventos recibidos en esta sesión</p></div><div className="hidden h-16 w-16 place-items-center rounded-full border border-blue-500/20 bg-blue-500/5 text-blue-300 sm:grid"><Activity size={25} /></div></Card>
       </div>
       <div className="chart-grid mt-7 grid gap-4 lg:grid-cols-2">
-        <Card className="chart-card p-5 sm:p-6"><ChartHeading title="Interacciones por dispositivo" hint="Distribución por dispositivo" />{data && data.devices.length ? <div className="h-64"><ResponsiveContainer width="100%" height="100%"><BarChart data={data.devices} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}><CartesianGrid stroke="#1e293b" vertical={false} /><XAxis dataKey="nombre" tick={{ fill: '#94a3b8', fontSize: 11 }} axisLine={false} tickLine={false} /><YAxis allowDecimals={false} tick={{ fill: '#64748b', fontSize: 11 }} axisLine={false} tickLine={false} /><Tooltip contentStyle={{ background: '#101a2a', border: '1px solid #263449', borderRadius: 8, color: '#e2e8f0' }} /><Bar dataKey="total" name="Interacciones" radius={[5, 5, 0, 0]}>{data.devices.map((_, i) => <Cell key={i} fill={i === 0 ? '#3B82F6' : '#1E40AF'} />)}</Bar></BarChart></ResponsiveContainer></div> : <EmptyChart loaded={!!data} />}</Card>
-        <Card className="chart-card p-5 sm:p-6"><ChartHeading title="Usuarios por país" hint="Los diez países con más usuarios" />{data && data.countries.length ? <div className="h-64"><ResponsiveContainer width="100%" height="100%"><BarChart data={data.countries} layout="vertical" margin={{ top: 0, right: 8, left: 0, bottom: 0 }}><CartesianGrid stroke="#1e293b" horizontal={false} /><XAxis type="number" allowDecimals={false} tick={{ fill: '#64748b', fontSize: 11 }} axisLine={false} tickLine={false} /><YAxis type="category" dataKey="pais" width={94} tick={{ fill: '#94a3b8', fontSize: 11 }} axisLine={false} tickLine={false} /><Tooltip contentStyle={{ background: '#101a2a', border: '1px solid #263449', borderRadius: 8, color: '#e2e8f0' }} /><Bar dataKey="total" name="Usuarios" fill="#3B82F6" radius={[0, 5, 5, 0]} /></BarChart></ResponsiveContainer></div> : <EmptyChart loaded={!!data} />}</Card>
-        <Card className="chart-card p-5 sm:p-6"><ChartHeading title="Interacciones por fecha" hint="Actividad diaria registrada" />{data && data.dates.length ? <div className="h-64"><ResponsiveContainer width="100%" height="100%"><AreaChart data={data.dates} margin={{ top: 8, right: 2, left: -22, bottom: 0 }}><defs><linearGradient id="dateFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#3B82F6" stopOpacity={0.3} /><stop offset="95%" stopColor="#3B82F6" stopOpacity={0} /></linearGradient></defs><CartesianGrid stroke="#1e293b" vertical={false} /><XAxis dataKey="fecha" tickFormatter={formatChartDate} interval="preserveStartEnd" tick={{ fill: '#94a3b8', fontSize: 9 }} axisLine={false} tickLine={false} tickMargin={8} minTickGap={8} /><YAxis allowDecimals={false} tick={{ fill: '#64748b', fontSize: 11 }} axisLine={false} tickLine={false} /><Tooltip contentStyle={{ background: '#101a2a', border: '1px solid #263449', borderRadius: 8, color: '#e2e8f0' }} /><Area type="monotone" dataKey="total" name="Interacciones" stroke="#3B82F6" strokeWidth={2} fill="url(#dateFill)" /></AreaChart></ResponsiveContainer></div> : <EmptyChart loaded={!!data} />}</Card>
-        <Card className="chart-card live-feed-card p-5 sm:p-6"><div className="mb-5 flex items-start justify-between"><div><h2 className="text-sm font-semibold text-slate-100">Actividad en vivo</h2><p className="mt-1 text-xs text-slate-500">Eventos recientes del canal en tiempo real</p></div><Badge tone="amber">Simulado</Badge></div>{live.length ? <ul className="space-y-2" aria-live="polite">{live.map((item, i) => <li key={`${item.usuario}-${i}`} className="flex items-center justify-between gap-3 rounded-lg border border-slate-800/80 bg-[#09111e] px-3 py-2.5"><div className="min-w-0"><p className="truncate text-sm font-medium text-slate-200">{item.usuario}<span className="font-normal text-slate-500"> · {item.tema}</span></p><p className="mt-1 truncate text-xs text-slate-500">{item.canal} / {item.dispositivo}</p></div><span className={`shrink-0 font-code text-xs ${item.sentimiento >= 0 ? 'text-emerald-400' : 'text-amber-400'}`}>{item.sentimiento.toFixed(3)}</span></li>)}</ul> : <div className="grid h-52 place-items-center rounded-lg border border-dashed border-slate-800 text-center"><div><Globe2 size={22} className="mx-auto text-slate-600" /><p className="mt-3 text-sm text-slate-400">Esperando eventos</p><p className="mt-1 text-xs text-slate-600">Aparecerán aquí al llegar</p></div></div>}</Card>
+        {!data && !error ? <>
+          <ChartSkeleton title="Interacciones por dispositivo" hint="Distribución por dispositivo" order={6} reducedMotion={reducedMotion} />
+          <ChartSkeleton title="Usuarios por país" hint="Los diez países con más usuarios" order={7} reducedMotion={reducedMotion} />
+          <ChartSkeleton title="Interacciones por fecha" hint="Actividad diaria registrada" order={8} reducedMotion={reducedMotion} />
+        </> : <>
+          <Card style={{ '--stagger-index': 6 } as CSSProperties} className="chart-card reveal-card p-5 sm:p-6"><ChartHeading title="Interacciones por dispositivo" hint="Distribución por dispositivo" />{data && data.devices.length ? <div className="h-64"><ResponsiveContainer width="100%" height="100%"><BarChart data={data.devices} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}><CartesianGrid stroke="#1e293b" vertical={false} /><XAxis dataKey="nombre" tick={{ fill: '#94a3b8', fontSize: 11 }} axisLine={false} tickLine={false} /><YAxis allowDecimals={false} tick={{ fill: '#64748b', fontSize: 11 }} axisLine={false} tickLine={false} /><Tooltip contentStyle={{ background: '#101a2a', border: '1px solid #263449', borderRadius: 8, color: '#e2e8f0' }} /><Bar dataKey="total" name="Interacciones" isAnimationActive={!reducedMotion} animationDuration={900} animationEasing="ease-out" radius={[5, 5, 0, 0]}>{data.devices.map((_, i) => <Cell key={i} fill={i === 0 ? '#3B82F6' : '#1E40AF'} />)}</Bar></BarChart></ResponsiveContainer></div> : <EmptyChart loaded={!!data} />}</Card>
+          <Card style={{ '--stagger-index': 7 } as CSSProperties} className="chart-card reveal-card p-5 sm:p-6"><ChartHeading title="Usuarios por país" hint="Los diez países con más usuarios" />{data && data.countries.length ? <div className="h-64"><ResponsiveContainer width="100%" height="100%"><BarChart data={data.countries} layout="vertical" margin={{ top: 0, right: 8, left: 0, bottom: 0 }}><CartesianGrid stroke="#1e293b" horizontal={false} /><XAxis type="number" allowDecimals={false} tick={{ fill: '#64748b', fontSize: 11 }} axisLine={false} tickLine={false} /><YAxis type="category" dataKey="pais" width={94} tick={{ fill: '#94a3b8', fontSize: 11 }} axisLine={false} tickLine={false} /><Tooltip contentStyle={{ background: '#101a2a', border: '1px solid #263449', borderRadius: 8, color: '#e2e8f0' }} /><Bar dataKey="total" name="Usuarios" fill="#3B82F6" isAnimationActive={!reducedMotion} animationDuration={900} animationEasing="ease-out" radius={[0, 5, 5, 0]} /></BarChart></ResponsiveContainer></div> : <EmptyChart loaded={!!data} />}</Card>
+          <Card style={{ '--stagger-index': 8 } as CSSProperties} className="chart-card reveal-card p-5 sm:p-6"><ChartHeading title="Interacciones por fecha" hint="Actividad diaria registrada" />{data && data.dates.length ? <div className="h-64"><ResponsiveContainer width="100%" height="100%"><AreaChart data={data.dates} margin={{ top: 8, right: 2, left: -22, bottom: 0 }}><defs><linearGradient id="dateFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#3B82F6" stopOpacity={0.3} /><stop offset="95%" stopColor="#3B82F6" stopOpacity={0} /></linearGradient></defs><CartesianGrid stroke="#1e293b" vertical={false} /><XAxis dataKey="fecha" tickFormatter={formatChartDate} interval="preserveStartEnd" tick={{ fill: '#94a3b8', fontSize: 9 }} axisLine={false} tickLine={false} tickMargin={8} minTickGap={8} /><YAxis allowDecimals={false} tick={{ fill: '#64748b', fontSize: 11 }} axisLine={false} tickLine={false} /><Tooltip contentStyle={{ background: '#101a2a', border: '1px solid #263449', borderRadius: 8, color: '#e2e8f0' }} /><Area type="monotone" dataKey="total" name="Interacciones" isAnimationActive={!reducedMotion} animationDuration={900} animationEasing="ease-out" stroke="#3B82F6" strokeWidth={2} fill="url(#dateFill)" /></AreaChart></ResponsiveContainer></div> : <EmptyChart loaded={!!data} />}</Card>
+        </>}
+        <Card style={{ '--stagger-index': 9 } as CSSProperties} className="chart-card live-feed-card reveal-card p-5 sm:p-6"><div className="mb-5 flex items-start justify-between"><div><h2 className="text-sm font-semibold text-slate-100">Actividad en vivo</h2><p className="mt-1 text-xs text-slate-500">Eventos recientes del canal en tiempo real</p></div><Badge tone="amber">Simulado</Badge></div>{live.length ? <ul className="space-y-2" aria-live="polite">{live.map((item, i) => <li key={`${item.usuario}-${i}`} className="flex items-center justify-between gap-3 rounded-lg border border-slate-800/80 bg-[#09111e] px-3 py-2.5"><div className="min-w-0"><p className="truncate text-sm font-medium text-slate-200">{item.usuario}<span className="font-normal text-slate-500"> · {item.tema}</span></p><p className="mt-1 truncate text-xs text-slate-500">{item.canal} / {item.dispositivo}</p></div><span className={`shrink-0 font-code text-xs ${item.sentimiento >= 0 ? 'text-emerald-400' : 'text-amber-400'}`}>{item.sentimiento.toFixed(3)}</span></li>)}</ul> : <div className="grid h-52 place-items-center rounded-lg border border-dashed border-slate-800 text-center"><div><Globe2 size={22} className="mx-auto text-slate-600" /><p className="mt-3 text-sm text-slate-400">Esperando eventos</p><p className="mt-1 text-xs text-slate-600">Aparecerán aquí al llegar</p></div></div>}</Card>
       </div>
       <Card className="data-table-card mt-4 overflow-hidden">
         <div className="flex items-center justify-between gap-3 px-5 py-4 sm:px-6"><div><h2 className="text-sm font-semibold text-slate-100">Últimas interacciones</h2><p className="mt-1 text-xs text-slate-500">Registros más recientes recibidos de la API</p></div><Badge>{data ? `${data.interactions.length} registros` : 'Cargando'}</Badge></div>

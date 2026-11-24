@@ -26,6 +26,7 @@ body {
     radial-gradient(ellipse at 100% 38%, rgba(14, 116, 144, .08), transparent 31rem),
     #080d18;
 }
+body { overflow-x: clip; }
 button, input { font: inherit; }
 .font-code { font-family: 'Fira Code', monospace; }
 ::selection { color: #fff; background: #1e40af; }
@@ -102,10 +103,69 @@ a:focus-visible { outline: 2px solid #93c5fd; outline-offset: 3px; }
   box-shadow: 0 28px 80px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .035);
 }
 
+.dashboard-splash {
+  position: fixed;
+  z-index: 40;
+  inset: 0;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  min-height: 100svh;
+  background: radial-gradient(ellipse at 50% 42%, rgba(30, 64, 175, .18), transparent 24rem), #080d18;
+  opacity: 1;
+  transform: scale(1);
+  transition: opacity 600ms var(--ease-ui), transform 600ms var(--ease-ui);
+}
+.dashboard-splash-exit { opacity: 0; transform: scale(.985); pointer-events: none; }
+.splash-brand { display: grid; justify-items: center; gap: 18px; animation: splash-arrive 800ms var(--ease-ui) both; }
+.splash-logo {
+  display: grid;
+  width: 68px;
+  height: 68px;
+  place-items: center;
+  border: 1px solid rgba(96, 165, 250, .45);
+  border-radius: 22px;
+  color: #bfdbfe;
+  background: linear-gradient(145deg, rgba(59, 130, 246, .3), rgba(30, 64, 175, .14));
+  box-shadow: 0 0 0 8px rgba(59, 130, 246, .045), 0 12px 40px rgba(30, 64, 175, .2);
+  animation: logo-breathe 2.4s var(--ease-ui) infinite alternate;
+}
+.splash-brand p { margin: 0; color: #dbeafe; font-size: .82rem; font-weight: 700; letter-spacing: .16em; }
+.splash-brand p span { color: #60a5fa; }
+.splash-progress { width: 152px; height: 3px; margin-top: 38px; overflow: hidden; border-radius: 99px; background: rgba(59, 130, 246, .16); }
+.splash-progress span { display: block; width: 100%; height: 100%; transform: scaleX(.22); transform-origin: left center; border-radius: inherit; background: #3b82f6; animation: progress-drift 1.6s var(--ease-ui) infinite alternate; }
+.splash-caption { margin: 14px 0 0; color: #94a3b8; font-size: .82rem; }
+.reveal-card { animation: reveal-up 760ms var(--ease-ui) both; animation-delay: calc(var(--stagger-index, 0) * 70ms); }
+.skeleton-card { position: relative; overflow: hidden; }
+.skeleton-card::after, .skeleton-line, .skeleton-chart span {
+  background: linear-gradient(100deg, rgba(31, 48, 72, .16) 20%, rgba(59, 130, 246, .19) 45%, rgba(31, 48, 72, .16) 70%);
+  background-size: 220% 100%;
+  animation: shimmer 1.8s var(--ease-ui) infinite;
+}
+.skeleton-card::after { position: absolute; inset: 0; content: ''; pointer-events: none; }
+.skeleton-line { display: block; height: 1rem; border-radius: 6px; }
+.skeleton-number { width: 56%; height: 2rem; margin-top: 1.25rem; }
+.skeleton-detail { width: 68%; height: .7rem; margin-top: .5rem; }
+.skeleton-chart { display: flex; height: 224px; align-items: end; justify-content: space-around; gap: 10px; padding: 26px 12px 8px; border-bottom: 1px solid rgba(148, 163, 184, .1); }
+.skeleton-chart span { width: 11%; height: 38%; border-radius: 6px 6px 0 0; }
+.skeleton-chart span:nth-child(2) { height: 66%; }
+.skeleton-chart span:nth-child(3) { height: 48%; }
+.skeleton-chart span:nth-child(4) { height: 82%; }
+.skeleton-chart span:nth-child(5) { height: 58%; }
+.live-indicator { animation: live-pulse 2.2s var(--ease-ui) infinite; }
+.live-count { animation: count-bump 360ms var(--ease-ui) both; }
+
 @keyframes surface-in {
   from { opacity: .55; transform: translateY(8px); }
   to { opacity: 1; transform: translateY(0); }
 }
+@keyframes reveal-up { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes splash-arrive { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes logo-breathe { from { transform: scale(.97); opacity: .82; } to { transform: scale(1.035); opacity: 1; } }
+@keyframes progress-drift { from { transform: translateX(-22%) scaleX(.22); } to { transform: translateX(92%) scaleX(.62); } }
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: -120% 0; } }
+@keyframes live-pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .66; transform: scale(.86); } }
+@keyframes count-bump { 0% { opacity: .78; transform: scale(.94); } 100% { opacity: 1; transform: scale(1); } }
 .dashboard-content { animation: surface-in 360ms var(--ease-ui) both; }
 
 @media (max-width: 640px) {
@@ -130,4 +190,15 @@ a:focus-visible { outline: 2px solid #93c5fd; outline-offset: 3px; }
   }
   .metric-card:hover,
   .ui-button:active:not(:disabled) { transform: none; }
+  .dashboard-splash,
+  .dashboard-splash-exit { opacity: 1; transform: none; transition: none; }
+  .splash-brand,
+  .splash-logo,
+  .splash-progress span,
+  .reveal-card,
+  .skeleton-card::after,
+  .skeleton-line,
+  .skeleton-chart span,
+  .live-indicator,
+  .live-count { animation: none !important; }
 }
