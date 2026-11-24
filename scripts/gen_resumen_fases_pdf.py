@@ -11,7 +11,9 @@ from reportlab.platypus import (SimpleDocTemplate, Paragraph, Spacer, Table, Tab
                                 PageBreak, ListFlowable, ListItem, KeepTogether)
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = os.path.join(RAIZ, "entregables", "Resumen_Fases_Community360.pdf")
+# Ruta de salida: por defecto en entregables/, pero se puede sobrescribir con la
+# variable de entorno RESUMEN_OUT (util si el PDF esta abierto y bloqueado).
+OUT = os.environ.get("RESUMEN_OUT") or os.path.join(RAIZ, "entregables", "Resumen_Fases_Community360.pdf")
 ACC = colors.HexColor("#1E40AF")      # azul marino del proyecto
 ACC2 = colors.HexColor("#3B82F6")     # azul claro
 OK = "#15803D"                        # verde "hecho"
@@ -111,9 +113,10 @@ story += fase(4, "API REST",
     ["Una API REST para consultar el histórico y <b>administrar las interacciones</b>.",
      "Validar los datos recibidos y devolver códigos HTTP apropiados."],
     ["API en <b>FastAPI</b> con documentación automática (Swagger en /docs) y todas las rutas protegidas con token.",
-     "Consultas listas: usuarios, interacciones (con filtros), perfil de un usuario, dispositivos y varios indicadores del dashboard; responde 401 sin token, 404 si no existe y 400 ante parámetros inválidos.",
-     "<b>Pendiente:</b> hoy la API es de <b>solo lectura</b> (solo GET). Falta agregar crear/editar/borrar interacciones (POST/PUT/DELETE) para cumplir el “administrar” que pide el profe y para la demo con Postman de la Fase 5."],
-    WARN, "CASI — falta escritura")
+     "<b>Consultas:</b> usuarios, interacciones (con filtros), perfil de un usuario, dispositivos e indicadores del dashboard.",
+     "<b>Administrar interacciones:</b> <b>crear (POST)</b>, <b>editar (PUT)</b> y <b>borrar (DELETE)</b> interacciones, pensado para operarse desde Postman.",
+     "Valida los datos y devuelve códigos correctos: 401 sin token, 400 si el usuario no existe, 422 si el sentimiento está fuera de rango (-1 a 1) y 404 si la interacción no existe."],
+    OK, "HECHO")
 
 # ---------- Fase 5 ----------
 story += fase(5, "WebSockets (tiempo real)",
@@ -121,9 +124,9 @@ story += fase(5, "WebSockets (tiempo real)",
      "Los indicadores se recalculan al cambiar los datos.",
      "<b>Restricción:</b> las interacciones nuevas, modificadas o eliminadas se mandan solo desde Postman; el dashboard <b>no</b> debe tener formularios para esas operaciones."],
     ["<b>backend/routers/ws.py</b>: un WebSocket (con token) que envía los <b>KPIs reales</b> recalculados desde la base cada pocos segundos; quitamos todo lo que estaba simulado.",
-     "El dashboard cumple la restricción: es solo de lectura/análisis, no tiene formularios para crear ni borrar interacciones.",
-     "<b>Pendiente (ligado a la Fase 4):</b> en cuanto existan los endpoints de escritura, al mandar un cambio desde Postman el WebSocket ya lo reflejará en los indicadores, cerrando la demostración que pide el profe."],
-    WARN, "CASI — depende de Fase 4")
+     "El dashboard cumple la restricción: es solo de lectura/análisis, no tiene formularios para crear ni borrar interacciones (esos cambios se mandan desde Postman).",
+     "<b>Probado:</b> al crear una interacción desde Postman los indicadores suben en vivo (p. ej. interacciones 207 → 208) y al borrarla vuelven a bajar; así se cierra la demostración que pide el profe."],
+    OK, "HECHO")
 
 # ---------- Fase 6 ----------
 story += fase(6, "Dashboard analítico",
@@ -143,15 +146,15 @@ story += [table([
     ["1. Análisis y modelado", "Estudiar los CSV y diseñar el modelo (normalizado 3NF)", "Hecho"],
     ["2. Limpieza y carga (ETL)", "Script de 8 pasos; cuarentena y bitácora; carga en la nube", "Hecho"],
     ["3. Autenticación", "Login con bcrypt + token JWT; rutas protegidas", "Hecho"],
-    ["4. API REST", "Consultas con token (solo lectura por ahora)", "Casi: falta escritura"],
-    ["5. WebSockets", "KPIs reales en tiempo real; sin simulación", "Casi: depende de Fase 4"],
+    ["4. API REST", "Consultar + crear/editar/borrar interacciones, con token", "Hecho"],
+    ["5. WebSockets", "KPIs reales en tiempo real; reflejan los cambios de Postman", "Hecho"],
     ["6. Dashboard", "React con histórico (REST) + tiempo real; datos reales", "Hecho"],
 ], [3.9 * cm, 8.2 * cm, 3.2 * cm])]
 
-nota = ("<b>En una frase:</b> las fases 1, 2, 3 y 6 están completas y probadas contra la base real. "
-        "Las fases 4 y 5 funcionan para consultar y para ver KPIs en vivo, pero falta un detalle para "
-        "cerrar la demostración del profe: poder crear, editar o borrar interacciones desde Postman "
-        "(endpoints de escritura). Es un agregado acotado y bien localizado.")
+nota = ("<b>En una frase:</b> las seis fases están completas y probadas contra la base real. "
+        "La API consulta y además permite crear, editar y borrar interacciones desde Postman con "
+        "validación y códigos HTTP correctos; esos cambios se reflejan en vivo en los indicadores del "
+        "dashboard mediante el WebSocket, cerrando la demostración que pide el profe.")
 story += [Spacer(1, 8), P(nota)]
 
 SimpleDocTemplate(OUT, pagesize=letter, topMargin=1.6 * cm, bottomMargin=1.6 * cm,
