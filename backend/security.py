@@ -61,3 +61,15 @@ def get_current_user(cred: HTTPAuthorizationCredentials = Depends(_bearer)) -> d
     except jwt.PyJWTError:
         raise HTTPException(status_code=401, detail="Token invalido")
     return {"usuario": carga.get("sub"), "rol": carga.get("rol")}
+
+
+def usuario_de_token(token: str):
+    """Valida un token suelto (usado por el WebSocket, que recibe el token por query).
+    Devuelve el usuario o None si es invalido/expirado."""
+    if not token:
+        return None
+    try:
+        carga = jwt.decode(token, _secreto(), algorithms=[ALGORITMO])
+    except jwt.PyJWTError:
+        return None
+    return {"usuario": carga.get("sub"), "rol": carga.get("rol")}
