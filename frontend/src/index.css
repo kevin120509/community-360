@@ -287,6 +287,11 @@ a:focus-visible { outline: 2px solid #93c5fd; outline-offset: 3px; }
 }
 .interaction-filter-control:focus-visible { border-color: #3b82f6; }
 .interaction-filter-actions { display: flex; flex: 0 1 auto; flex-wrap: wrap; gap: 8px; }
+.explore-section,
+.explore-results,
+.explore-results > * { min-width: 0; max-width: 100%; }
+.explore-filters > label { min-width: min(100%, 145px); }
+.explore-table-scroll { max-height: 520px; overflow-y: auto; }
 .interaction-row { cursor: pointer; transition: background-color 180ms var(--ease-ui); }
 .interaction-row:hover, .interaction-row:focus-visible { outline: none; background: rgba(30, 64, 175, .16); }
 .interaction-row:focus-visible { box-shadow: inset 0 0 0 2px rgba(96, 165, 250, .75); }

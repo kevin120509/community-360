@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
-import { Activity, ArrowUpRight, BarChart3, Globe2, Home, LockKeyhole, LogOut, MessageSquareText, Radio, Users, Wifi, WifiOff } from 'lucide-react'
+import { Activity, ArrowUpRight, BarChart3, Globe2, Home, LockKeyhole, LogOut, MessageSquareText, Radio, SlidersHorizontal, Users, Wifi, WifiOff } from 'lucide-react'
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { API_URL, apiFetch, type EdadRow, type Interaction, type Kpis, type LiveEvent, type SentimientoRow, type TemaRow, WS_URL } from './lib/api'
+import { API_URL, apiFetch, type EdadRow, type ExploreGroupBy, type ExploreRow, type Interaction, type Kpis, type LiveEvent, type SentimientoRow, type TemaRow, WS_URL } from './lib/api'
 
 const TOKEN_KEY = 'community360_access_token'
 
@@ -272,6 +272,109 @@ function InteractionsSection({ token, format }: { token: string; format: Intl.Nu
   </>
 }
 
+function ExploreSection({ token, reducedMotion }: { token: string; reducedMotion: boolean }) {
+  const [devices, setDevices] = useState<DeviceOption[]>([])
+  const [rows, setRows] = useState<ExploreRow[]>([])
+  const [groupBy, setGroupBy] = useState<ExploreGroupBy>('tema')
+  const [device, setDevice] = useState('')
+  const [sentiment, setSentiment] = useState('')
+  const [topic, setTopic] = useState('')
+  const [debouncedTopic, setDebouncedTopic] = useState('')
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let active = true
+    apiFetch<{ datos: DeviceOption[] }>('/datos/dispositivos', token)
+      .then(result => { if (active) setDevices(result.datos) })
+      .catch(reason => { if (active) setError(reason instanceof Error ? reason.message : 'No se pudieron cargar los dispositivos.') })
+    return () => { active = false }
+  }, [token])
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedTopic(topic.trim()), 400)
+    return () => window.clearTimeout(timer)
+  }, [topic])
+
+  useEffect(() => {
+    let active = true
+    const params = new URLSearchParams({ agrupar_por: groupBy })
+    if (device) params.set('dispositivo', device)
+    if (sentiment) params.set('sentimiento', sentiment)
+    if (debouncedTopic) params.set('tema', debouncedTopic)
+    if (from) params.set('desde', from)
+    if (to) params.set('hasta', to)
+    setLoading(true)
+    setRows([])
+    setError('')
+    apiFetch<{ agrupar_por: ExploreGroupBy; datos: ExploreRow[] }>(`/dashboard/explorar?${params.toString()}`, token)
+      .then(result => { if (active) setRows(result.datos) })
+      .catch(reason => { if (active) { setRows([]); setError(reason instanceof Error ? reason.message : 'No se pudieron cargar los datos de exploración.') } })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [token, groupBy, device, sentiment, debouncedTopic, from, to])
+
+  function clearFilters() {
+    setDevice('')
+    setSentiment('')
+    setTopic('')
+    setDebouncedTopic('')
+    setFrom('')
+    setTo('')
+  }
+
+  function exportCsv() {
+    if (!rows.length) return
+    const escape = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`
+    const csv = [['categoria', 'total'].join(','), ...rows.map(row => [row.categoria, row.total].map(escape).join(','))].join('\r\n')
+    const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'explorar.csv'
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(url)
+  }
+
+  const inputClass = 'interaction-filter-control'
+  return <div className="explore-section space-y-4">
+    <Card className="data-table-card overflow-hidden">
+      <div className="interaction-card-heading flex items-center justify-between gap-3 px-5 py-4 sm:px-6">
+        <div><h2 className="text-sm font-semibold text-slate-100">Explorar datos</h2><p className="mt-1 text-xs text-slate-500">Configura la agrupación y los filtros de tu consulta</p></div>
+        <Badge>{loading ? 'Cargando' : `${rows.length} categorías`}</Badge>
+      </div>
+      <div className="interaction-filters explore-filters" aria-label="Filtros de exploración">
+        <label>Agrupar por<select className={inputClass} value={groupBy} onChange={event => setGroupBy(event.target.value as ExploreGroupBy)}><option value="tema">Tema</option><option value="canal">Canal</option><option value="tipo">Tipo</option><option value="idioma">Idioma</option><option value="dispositivo">Dispositivo</option><option value="sentimiento">Sentimiento</option></select></label>
+        <label>Dispositivo<select className={inputClass} value={device} onChange={event => setDevice(event.target.value)}><option value="">Todos</option>{devices.map(item => <option key={item.id_dispositivo} value={item.nombre}>{item.nombre}</option>)}</select></label>
+        <label>Sentimiento<select className={inputClass} value={sentiment} onChange={event => setSentiment(event.target.value)}><option value="">Todos</option><option value="positivo">Positivo</option><option value="neutral">Neutral</option><option value="negativo">Negativo</option></select></label>
+        <label className="interaction-topic-filter">Tema<input className={inputClass} type="search" value={topic} onChange={event => setTopic(event.target.value)} placeholder="Buscar tema…" /></label>
+        <label>Desde<input className={inputClass} type="date" value={from} onChange={event => setFrom(event.target.value)} /></label>
+        <label>Hasta<input className={inputClass} type="date" value={to} onChange={event => setTo(event.target.value)} /></label>
+        <div className="interaction-filter-actions"><Button variant="ghost" onClick={clearFilters}>Limpiar</Button><Button onClick={exportCsv} disabled={!rows.length || loading}>Exportar CSV</Button></div>
+      </div>
+    </Card>
+    {error && <div role="alert" className="rounded-lg border border-red-500/30 bg-red-950/30 px-4 py-3 text-sm text-red-200">{error}</div>}
+    <div className="explore-results grid min-w-0 gap-4 lg:grid-cols-2">
+      <Card className="chart-card min-w-0 p-5 sm:p-6">
+        <ChartHeading title={`Total por ${groupBy}`} hint="Resultados de la consulta actual" />
+        {loading ? <div role="status" className="grid h-64 place-items-center text-sm text-slate-500">Cargando datos…</div> : rows.length ? <div className="h-64 min-w-0"><ResponsiveContainer width="100%" height="100%"><BarChart data={rows} layout="vertical" barCategoryGap="22%" margin={{ top: 0, right: 30, left: 0, bottom: 0 }}><defs><linearGradient id="exploreBarGradient" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#3B82F6" /><stop offset="100%" stopColor="#1E40AF" /></linearGradient><linearGradient id="exploreBarHighlight" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#60A5FA" /><stop offset="100%" stopColor="#2563EB" /></linearGradient></defs><CartesianGrid stroke="#1e293b" horizontal={false} /><XAxis type="number" allowDecimals={false} tick={{ fill: '#64748b', fontSize: 11 }} axisLine={false} tickLine={false} /><YAxis type="category" dataKey="categoria" width={112} tickFormatter={(value: string) => value.length > 18 ? value.slice(0, 17) + '…' : value} tick={{ fill: '#94a3b8', fontSize: 11 }} axisLine={false} tickLine={false} /><Tooltip cursor={{ fill: 'rgba(59,130,246,0.12)' }} contentStyle={{ background: '#101a2a', border: '1px solid #263449', borderRadius: 8, color: '#e2e8f0' }} /><Bar dataKey="total" name="Total" fill="url(#exploreBarGradient)" activeBar={{ fill: 'url(#exploreBarHighlight)' }} isAnimationActive={!reducedMotion} animationDuration={900} animationEasing="ease-out" radius={[0, 6, 6, 0]}><LabelList dataKey="total" position="right" fill="#dbeafe" fontSize={11} /></Bar></BarChart></ResponsiveContainer></div> : <div className="grid h-64 place-items-center text-sm text-slate-500">Sin resultados</div>}
+      </Card>
+      <Card className="data-table-card min-w-0 overflow-hidden">
+        <div className="interaction-card-heading px-5 py-4 sm:px-6"><h2 className="text-sm font-semibold text-slate-100">Detalle</h2><p className="mt-1 text-xs text-slate-500">Categoría y total</p></div>
+        <div className="explore-table-scroll">
+          <table className="w-full border-collapse text-left text-sm"><thead className="border-y border-slate-800 bg-slate-900/40 text-xs text-slate-500"><tr><th className="px-4 py-3 font-medium sm:px-5">Categoría</th><th className="w-24 px-4 py-3 text-right font-medium sm:px-5">Total</th></tr></thead><tbody className="divide-y divide-slate-800/70">{rows.map((row, index) => <tr key={`${row.categoria}-${index}`}><td className="break-words px-4 py-3 text-slate-300 sm:px-5">{row.categoria}</td><td className="px-4 py-3 text-right font-code text-xs text-blue-200 sm:px-5">{row.total}</td></tr>)}</tbody></table>
+          {loading && <div role="status" className="px-5 py-5 text-center text-sm text-slate-500">Cargando datos…</div>}
+          {!loading && !error && !rows.length && <div className="px-5 py-10 text-center text-sm text-slate-400">Sin resultados</div>}
+        </div>
+      </Card>
+    </div>
+  </div>
+}
+
 function ChartSkeleton({ title, hint, order, reducedMotion }: { title: string; hint: string; order: number; reducedMotion: boolean }) {
   return <Card style={{ '--stagger-index': order } as CSSProperties} className={`chart-card p-5 sm:p-6 ${reducedMotion ? '' : 'skeleton-card'}`}>
     <ChartHeading title={title} hint={hint} />
@@ -292,7 +395,7 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
   const [reload, setReload] = useState(0)
   const [splashMounted, setSplashMounted] = useState(true)
   const [splashExiting, setSplashExiting] = useState(false)
-  const [activeSection, setActiveSection] = useState<'resumen' | 'graficas' | 'tiempo-real' | 'interacciones'>('resumen')
+  const [activeSection, setActiveSection] = useState<'resumen' | 'graficas' | 'tiempo-real' | 'interacciones' | 'explorar'>('resumen')
   const retries = useRef(0)
   const countUpPlayed = useRef<Record<string, { current: boolean }>>({})
   const reducedMotion = useReducedMotion()
@@ -366,6 +469,7 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
     { id: 'graficas' as const, label: 'Gráficas', icon: BarChart3 },
     { id: 'tiempo-real' as const, label: 'Tiempo real', icon: Activity },
     { id: 'interacciones' as const, label: 'Interacciones', icon: MessageSquareText },
+    { id: 'explorar' as const, label: 'Explorar', icon: SlidersHorizontal },
   ]
   return <>
     {!error && splashMounted && <div className={`dashboard-splash ${splashExiting ? 'dashboard-splash-exit' : ''}`} role="status" aria-live="polite">
@@ -431,6 +535,7 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
         {activeSection === 'tiempo-real' && <Card className="chart-card live-feed-card p-5 sm:p-6"><div className="mb-5 flex items-start justify-between"><div><h2 className="text-sm font-semibold text-slate-100">Actividad en vivo</h2><p className="mt-1 text-xs text-slate-500">Eventos recientes del canal en tiempo real</p></div><Badge tone={connected ? 'blue' : 'amber'}>{connected ? 'Conectado' : 'Reconectando'}</Badge></div>{live.length ? <ul className="space-y-2" aria-live="polite">{live.map((item, i) => <li key={`${item.usuario}-${i}`} className="flex items-center justify-between gap-3 rounded-lg border border-slate-800/80 bg-[#09111e] px-3 py-2.5"><div className="min-w-0"><p className="truncate text-sm font-medium text-slate-200">{item.usuario}<span className="font-normal text-slate-500"> · {item.tema}</span></p><p className="mt-1 truncate text-xs text-slate-500">{item.canal} / {item.dispositivo}</p></div><span className={`shrink-0 font-code text-xs ${item.sentimiento >= 0 ? 'text-emerald-400' : 'text-amber-400'}`}>{item.sentimiento.toFixed(3)}</span></li>)}</ul> : <div className="grid h-52 place-items-center rounded-lg border border-dashed border-slate-800 text-center"><div><Globe2 size={22} className="mx-auto text-slate-600" /><p className="mt-3 text-sm text-slate-400">Esperando eventos</p><p className="mt-1 text-xs text-slate-600">Aparecerán aquí al llegar</p></div></div>}</Card>}
       </div>}
       {activeSection === 'interacciones' && <InteractionsSection token={token} format={format} />}
+      {activeSection === 'explorar' && <ExploreSection token={token} reducedMotion={reducedMotion} />}
       <footer className="mt-8 flex items-center justify-between border-t border-slate-800/70 pt-4 text-xs text-slate-600"><span>COMMUNITY 360</span><span>Datos conectados a la API</span></footer>
       </section>
     </div>
