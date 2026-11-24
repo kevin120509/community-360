@@ -1,0 +1,75 @@
+// COMMUNITY 360 - Modelo de datos (SQL + JSONB) para YugabyteDB (YSQL / PostgreSQL)
+// Importar en drawDB o dbdiagram.io: Import -> DBML
+
+Table usuarios {
+  id_usuario varchar [pk]
+  alias varchar [not null]
+  fecha_ingreso date
+  pais varchar [note: 'geo: se borra si consentimiento=false']
+  estado varchar
+  ciudad varchar
+  latitud numeric
+  longitud numeric
+  zona_horaria varchar
+  rango_edad varchar
+  especie_fursona varchar
+  interes_principal varchar
+  plataforma_principal varchar
+  es_artista boolean
+  mensajes_30d int
+  reacciones_30d int
+  eventos_asistidos int
+  comisiones_compradas int
+  sentimiento_promedio numeric
+  ultima_actividad date
+  estatus varchar [note: 'activo | en_riesgo | inactivo']
+  consentimiento_datos boolean
+}
+
+Table interacciones {
+  id_interaccion varchar [pk]
+  id_usuario varchar [ref: > usuarios.id_usuario]
+  fecha_hora timestamp
+  canal varchar
+  tipo varchar [note: 'mensaje | comentario | reaccion | respuesta_encuesta | rsvp_evento']
+  texto text
+  tema varchar
+  sentimiento numeric
+  idioma varchar
+  pais varchar
+  estado varchar
+  ciudad varchar
+  dispositivo varchar
+  longitud_texto int
+  reacciones_recibidas int
+  etiquetas jsonb [note: 'lista flexible: ["pregunta","local"]']
+  metadatos jsonb [note: 'opcional: datos extra por plataforma']
+}
+
+Table cuarentena_interacciones {
+  id_cuarentena serial [pk]
+  id_interaccion varchar
+  id_usuario varchar
+  motivo varchar
+  datos_originales jsonb [note: 'la fila rechazada completa']
+  fecha_rechazo timestamp
+}
+
+Table bitacora_carga {
+  id_bitacora serial [pk]
+  archivo varchar
+  registros_recibidos int
+  registros_aceptados int
+  registros_transformados int
+  registros_rechazados int
+  detalle_calidad jsonb [note: 'conteos por regla de limpieza']
+  fecha_proceso timestamp
+}
+
+Table usuarios_sistema {
+  id serial [pk]
+  usuario varchar [unique, not null]
+  password_hash varchar [not null]
+  rol varchar
+  creado_en timestamp
+}

@@ -1,0 +1,308 @@
+<title>Community 360</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap">
+<style>
+/* Layout: top mockup switcher → app shell (sidebar + main) for the dashboard, centered card for login */
+:root{
+  --bg:#eef0f4; --surface:#ffffff; --surface-2:#f7f8fb; --fg:#1b1f2c; --muted:#5c6377;
+  --border:#e2e5ec; --border-2:#d3d7e1;
+  --accent:#6d4aff; --accent-soft:#efeaff; --accent-2:#0fb9a6;
+  --good:#1a9d6a; --warn:#d9960a; --crit:#dd4c45;
+  --heat:109,74,255;
+  --font-head:'Space Grotesk',system-ui,sans-serif; --font-body:'Inter',system-ui,sans-serif;
+  --radius:12px;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0f111a; --surface:#181b26; --surface-2:#1f2230; --fg:#e9ebf2; --muted:#9aa1b6;
+  --border:#282c3b; --border-2:#333848;
+  --accent:#8f79ff; --accent-soft:#241f3e; --accent-2:#27d1bc;
+  --good:#33c089; --warn:#efb02e; --crit:#ff6b61;
+  --heat:143,121,255; color-scheme:dark;
+}}
+:root[data-theme="dark"]{
+  --bg:#0f111a; --surface:#181b26; --surface-2:#1f2230; --fg:#e9ebf2; --muted:#9aa1b6;
+  --border:#282c3b; --border-2:#333848;
+  --accent:#8f79ff; --accent-soft:#241f3e; --accent-2:#27d1bc;
+  --good:#33c089; --warn:#efb02e; --crit:#ff6b61;
+  --heat:143,121,255; color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--font-body);margin:0;line-height:1.5;
+  -webkit-font-smoothing:antialiased}
+.wrap{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));
+  padding-block:16px;max-width:1120px;margin:0 auto}
+h1,h2,h3{font-family:var(--font-head);margin:0;text-wrap:balance}
+.num{font-variant-numeric:tabular-nums}
+/* switcher */
+.switch{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:16px}
+.switch .seg{display:inline-flex;background:var(--surface);border:1px solid var(--border);border-radius:999px;padding:4px}
+.switch button{font:inherit;font-weight:500;border:0;background:transparent;color:var(--muted);
+  padding:7px 16px;border-radius:999px;cursor:pointer;display:flex;align-items:center;gap:7px}
+.switch button[aria-selected="true"]{background:var(--accent);color:#fff}
+.switch .hint{color:var(--muted);font-size:13px;margin-left:auto}
+.tgl{font:inherit;border:1px solid var(--border);background:var(--surface);color:var(--muted);
+  border-radius:999px;padding:7px 12px;cursor:pointer}
+/* app shell */
+.app{display:grid;grid-template-columns:230px 1fr;gap:16px;align-items:start}
+.side{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:16px;
+  position:sticky;top:8px}
+.brand{display:flex;align-items:center;gap:10px;font-family:var(--font-head);font-weight:700;font-size:17px;margin-bottom:18px}
+.logo{width:30px;height:30px;border-radius:9px;background:linear-gradient(135deg,var(--accent),var(--accent-2));
+  display:grid;place-items:center;color:#fff;font-weight:700;font-family:var(--font-head);font-size:13px;flex:none}
+.nav{display:flex;flex-direction:column;gap:2px}
+.nav a{display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:9px;color:var(--muted);
+  text-decoration:none;font-size:14px;font-weight:500}
+.nav a.on{background:var(--accent-soft);color:var(--accent)}
+.nav .ic{width:16px;height:16px;flex:none;opacity:.85}
+.side .foot{margin-top:18px;padding-top:14px;border-top:1px solid var(--border);display:flex;align-items:center;gap:10px}
+.av{width:32px;height:32px;border-radius:50%;background:var(--accent-2);color:#06302b;display:grid;place-items:center;
+  font-weight:600;font-size:13px;flex:none}
+.main{display:flex;flex-direction:column;gap:16px;min-width:0}
+.mhead{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.mhead h1{font-size:22px}
+.live{display:inline-flex;align-items:center;gap:7px;background:var(--surface);border:1px solid var(--border);
+  color:var(--good);font-size:12px;font-weight:600;padding:5px 11px;border-radius:999px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--good)}
+@media (prefers-reduced-motion:no-preference){.dot{animation:pulse 1.6s ease-in-out infinite}}
+@keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.4;transform:scale(.7)}}
+.updated{color:var(--muted);font-size:13px;margin-left:auto}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.kpi{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:15px}
+.kpi .lab{color:var(--muted);font-size:12.5px;font-weight:500;display:flex;align-items:center;gap:6px}
+.kpi .val{font-family:var(--font-head);font-weight:700;font-size:28px;margin-top:8px;letter-spacing:-.5px}
+.kpi .sub{font-size:12px;margin-top:4px}
+.pill{display:inline-block;font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px}
+.p-crit{background:color-mix(in srgb,var(--crit) 16%,transparent);color:var(--crit)}
+.p-good{background:color-mix(in srgb,var(--good) 16%,transparent);color:var(--good)}
+.p-warn{background:color-mix(in srgb,var(--warn) 18%,transparent);color:var(--warn)}
+.grid2{display:grid;grid-template-columns:1.3fr 1fr;gap:16px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:16px;min-width:0}
+.card h3{font-size:14px;font-weight:600;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.card .tag{font-size:11px;font-weight:600;color:var(--muted);background:var(--surface-2);border:1px solid var(--border);
+  padding:3px 8px;border-radius:999px}
+.chartbox{position:relative;height:230px;margin-top:10px}
+.donutwrap{display:flex;align-items:center;gap:14px;margin-top:10px}
+.legend{display:flex;flex-direction:column;gap:9px;font-size:13px;flex:1;min-width:0}
+.legend div{display:flex;align-items:center;gap:8px}
+.sw{width:11px;height:11px;border-radius:3px;flex:none}
+.legend b{margin-left:auto;font-variant-numeric:tabular-nums}
+/* heatmap */
+.heat{margin-top:12px;overflow-x:auto}
+.heatgrid{display:grid;grid-template-columns:52px repeat(6,1fr);gap:5px;min-width:420px}
+.heatgrid .h{font-size:11px;color:var(--muted);display:flex;align-items:center;justify-content:center;height:22px}
+.heatgrid .d{font-size:12px;color:var(--muted);display:flex;align-items:center;height:30px;font-weight:500}
+.cell{height:30px;border-radius:6px;border:1px solid var(--border)}
+.scale{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);margin-top:10px}
+.scale .bar{height:10px;width:120px;border-radius:5px;background:linear-gradient(90deg,
+  rgba(var(--heat),.12),rgba(var(--heat),1))}
+/* table */
+table{width:100%;border-collapse:collapse;font-size:13.5px;margin-top:6px}
+th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--border);white-space:nowrap}
+th{color:var(--muted);font-weight:500;font-size:12px}
+td .mono{font-variant-numeric:tabular-nums;color:var(--muted)}
+.chip{font-size:11px;font-weight:600;padding:2px 8px;border-radius:6px;background:var(--surface-2);border:1px solid var(--border)}
+.senti{font-weight:600;font-variant-numeric:tabular-nums}
+.tablewrap{overflow-x:auto}
+.note{font-size:12px;color:var(--muted);margin-top:4px}
+/* login */
+.login{min-height:520px;display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--border);
+  border-radius:16px;overflow:hidden;background:var(--surface)}
+.login .art{background:
+  radial-gradient(900px 400px at 15% 10%,color-mix(in srgb,var(--accent) 45%,transparent),transparent 60%),
+  radial-gradient(700px 400px at 90% 90%,color-mix(in srgb,var(--accent-2) 42%,transparent),transparent 55%),
+  #141427;color:#fff;padding:36px;display:flex;flex-direction:column;justify-content:space-between}
+.login .art h2{font-size:26px;letter-spacing:-.5px;line-height:1.15}
+.login .art p{color:rgba(255,255,255,.72);font-size:14px;max-width:34ch}
+.login .art .meta{display:flex;gap:18px;font-size:12px;color:rgba(255,255,255,.65)}
+.login .art .meta b{display:block;font-family:var(--font-head);font-size:19px;color:#fff;font-weight:700}
+.login .form{padding:38px 34px;display:flex;flex-direction:column;justify-content:center;gap:16px}
+.login .form h1{font-size:21px}
+.field label{font-size:13px;font-weight:500;color:var(--muted);display:block;margin-bottom:6px}
+.field input{width:100%;font:inherit;padding:11px 13px;border-radius:10px;border:1px solid var(--border-2);
+  background:var(--surface-2);color:var(--fg)}
+.field input:focus{outline:2px solid var(--accent);outline-offset:1px;border-color:transparent}
+.btn{font:inherit;font-weight:600;border:0;border-radius:10px;padding:12px;background:var(--accent);color:#fff;
+  cursor:pointer;margin-top:4px}
+.secure{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);background:var(--surface-2);
+  border:1px solid var(--border);border-radius:9px;padding:9px 11px}
+.secure svg{flex:none}
+@media (max-width:760px){
+  .app{grid-template-columns:1fr}
+  .side{position:static}
+  .nav{flex-direction:row;flex-wrap:wrap}
+  .kpis{grid-template-columns:repeat(2,1fr)}
+  .grid2{grid-template-columns:1fr}
+  .login{grid-template-columns:1fr}
+  .login .art{min-height:200px}
+}
+</style>
+
+<div class="wrap">
+  <div class="switch" role="tablist" aria-label="Pantallas">
+    <div class="seg">
+      <button id="t-dash" role="tab" aria-selected="true" onclick="show('dash')">Dashboard</button>
+      <button id="t-login" role="tab" aria-selected="false" onclick="show('login')">Login (acceso)</button>
+    </div>
+    <span class="hint">Maqueta de la interfaz · datos reales de los CSV</span>
+    <button class="tgl" id="themeBtn" onclick="toggleTheme()">Tema</button>
+  </div>
+
+  <!-- DASHBOARD -->
+  <section id="dash">
+    <div class="app">
+      <aside class="side">
+        <div class="brand"><span class="logo">C360</span> Community&nbsp;360</div>
+        <nav class="nav">
+          <a class="on" href="#dash"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>Resumen</a>
+          <a href="#dash"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><path d="M16 7.5a3 3 0 0 1 0 5"/></svg>Miembros</a>
+          <a href="#dash"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 11.5a8.5 8.5 0 1 1-4-7.2L21 4"/></svg>Interacciones</a>
+          <a href="#dash"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/></svg>Eventos</a>
+          <a href="#dash"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/></svg>Moderación</a>
+        </nav>
+        <div class="foot"><span class="av">KV</span><div style="font-size:13px"><div style="font-weight:600">Kevin V.</div><div style="color:var(--muted);font-size:12px">Moderador</div></div></div>
+      </aside>
+
+      <main class="main">
+        <div class="mhead">
+          <h1>Panel de la comunidad</h1>
+          <span class="live"><span class="dot"></span>EN VIVO</span>
+          <span class="updated">Actualizado hace 3 s · WebSocket</span>
+        </div>
+
+        <div class="kpis">
+          <div class="kpi"><div class="lab">Miembros totales</div><div class="val num">1,068</div><div class="sub"><span class="pill p-good">+12 esta semana</span></div></div>
+          <div class="kpi"><div class="lab">En riesgo de abandono</div><div class="val num">421</div><div class="sub"><span class="pill p-crit">39.4% del padrón</span></div></div>
+          <div class="kpi"><div class="lab">Interacciones (30 d)</div><div class="val num">1,000</div><div class="sub"><span class="pill p-warn">793 en cuarentena</span></div></div>
+          <div class="kpi"><div class="lab">Sentimiento promedio</div><div class="val num">+0.42</div><div class="sub"><span class="pill p-good">Positivo</span></div></div>
+        </div>
+
+        <div class="grid2">
+          <div class="card">
+            <h3>Interacciones por canal <span class="tag">REST · histórico</span></h3>
+            <div class="chartbox"><canvas id="cCanal"></canvas></div>
+          </div>
+          <div class="card">
+            <h3>Miembros por estatus <span class="tag">EN VIVO</span></h3>
+            <div class="donutwrap">
+              <div class="chartbox" style="width:170px;height:170px;flex:none;margin-top:0"><canvas id="cEstatus"></canvas></div>
+              <div class="legend">
+                <div><span class="sw" style="background:var(--good)"></span>Activo <b class="num">390</b></div>
+                <div><span class="sw" style="background:var(--crit)"></span>En riesgo <b class="num">421</b></div>
+                <div><span class="sw" style="background:var(--muted)"></span>Inactivo <b class="num">257</b></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Mapa de calor — actividad por día y franja horaria <span class="tag">REST</span></h3>
+          <div class="heat">
+            <div class="heatgrid" id="heat"></div>
+          </div>
+          <div class="scale">Menos <span class="bar"></span> Más actividad</div>
+        </div>
+
+        <div class="card">
+          <h3>Últimas interacciones <span class="tag"><span class="dot" style="display:inline-block;vertical-align:middle;margin-right:5px"></span>stream en vivo</span></h3>
+          <div class="tablewrap">
+            <table>
+              <thead><tr><th>ID</th><th>Usuario</th><th>Canal</th><th>Tipo</th><th>Tema</th><th>Sentimiento</th></tr></thead>
+              <tbody>
+                <tr><td class="mono">I0001825</td><td>PixelZac83</td><td><span class="chip">Facebook</span></td><td>comentario</td><td>música</td><td class="senti" style="color:var(--good)">+0.86</td></tr>
+                <tr><td class="mono">I0002140</td><td>NeoFox21</td><td><span class="chip">Telegram</span></td><td>mensaje</td><td>eventos</td><td class="senti" style="color:var(--good)">+0.54</td></tr>
+                <tr><td class="mono">I0002291</td><td>LunaArt</td><td><span class="chip">Discord</span></td><td>respuesta_encuesta</td><td>arte</td><td class="senti" style="color:var(--warn)">+0.08</td></tr>
+                <tr><td class="mono">I0002305</td><td>Ryo_Gamer</td><td><span class="chip">TikTok</span></td><td>reacción</td><td>videojuegos</td><td class="senti" style="color:var(--crit)">−0.31</td></tr>
+                <tr><td class="mono">I0002310</td><td>MiauDev</td><td><span class="chip">Instagram</span></td><td>rsvp_evento</td><td>cómics</td><td class="senti" style="color:var(--good)">+0.72</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="note">Las altas, cambios y bajas se envían desde Postman durante la demo; el dashboard solo refleja los cambios (sin formularios).</p>
+        </div>
+      </main>
+    </div>
+  </section>
+
+  <!-- LOGIN -->
+  <section id="login" hidden>
+    <div class="login">
+      <div class="art">
+        <div class="brand" style="color:#fff"><span class="logo">C360</span> Community&nbsp;360</div>
+        <div>
+          <h2>Análisis en tiempo real de tu comunidad</h2>
+          <p>Participación, temas de interés y señales de riesgo de abandono, en un solo panel.</p>
+        </div>
+        <div class="meta">
+          <div><b class="num">1,068</b>miembros</div>
+          <div><b class="num">1,000</b>interacciones</div>
+          <div><b class="num">6</b>plataformas</div>
+        </div>
+      </div>
+      <form class="form" onsubmit="return fakeLogin(event)">
+        <h1>Iniciar sesión</h1>
+        <p style="color:var(--muted);font-size:13.5px;margin:0">Acceso exclusivo para moderadores autorizados.</p>
+        <div class="field"><label for="u">Usuario</label><input id="u" type="text" placeholder="moderador@community360" autocomplete="username"></div>
+        <div class="field"><label for="p">Contraseña</label><input id="p" type="password" placeholder="••••••••" autocomplete="current-password"></div>
+        <button class="btn" type="submit">Entrar</button>
+        <div class="secure">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+          Conexión cifrada · contraseñas con hash seguro · token de sesión
+        </div>
+        <p id="msg" class="note" hidden></p>
+      </form>
+    </div>
+  </section>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script>
+function css(v){return getComputedStyle(document.documentElement).getPropertyValue(v).trim()}
+function show(which){
+  const d=which==='dash';
+  document.getElementById('dash').hidden=!d;
+  document.getElementById('login').hidden=d;
+  document.getElementById('t-dash').setAttribute('aria-selected',d);
+  document.getElementById('t-login').setAttribute('aria-selected',!d);
+  try{location.hash=which}catch(e){}
+}
+function toggleTheme(){
+  const cur=document.documentElement.getAttribute('data-theme');
+  const dark=cur? cur==='dark' : matchMedia('(prefers-color-scheme:dark)').matches;
+  document.documentElement.setAttribute('data-theme',dark?'light':'dark');
+  setTimeout(drawCharts,30);
+}
+function fakeLogin(e){e.preventDefault();const m=document.getElementById('msg');m.hidden=false;
+  m.textContent='(Maqueta) Aquí se validarían las credenciales contra la base en la nube y se abriría el dashboard.';return false}
+
+let charts=[];
+function drawCharts(){
+  charts.forEach(c=>c.destroy());charts=[];
+  const fg=css('--fg'),muted=css('--muted'),grid=css('--border'),acc=css('--accent'),acc2=css('--accent-2');
+  Chart.defaults.font.family="Inter, system-ui, sans-serif";Chart.defaults.color=muted;
+  charts.push(new Chart(document.getElementById('cCanal'),{type:'bar',
+    data:{labels:['Telegram','Facebook','Instagram','TikTok','Twitter/X','Discord'],
+      datasets:[{data:[304,225,157,137,101,76],backgroundColor:acc,borderRadius:6,maxBarThickness:34}]},
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},
+      scales:{y:{beginAtZero:true,grid:{color:grid},ticks:{color:muted}},x:{grid:{display:false},ticks:{color:fg}}}}}));
+  charts.push(new Chart(document.getElementById('cEstatus'),{type:'doughnut',
+    data:{labels:['Activo','En riesgo','Inactivo'],
+      datasets:[{data:[390,421,257],backgroundColor:[css('--good'),css('--crit'),muted],borderWidth:0,cutout:'66%'}]},
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}}}}));
+}
+// heatmap
+(function(){
+  const days=['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'];
+  const cols=['00–04','04–08','08–12','12–16','16–20','20–24'];
+  const data=[
+    [1,1,3,4,6,5],[1,1,3,5,6,6],[1,2,4,5,7,6],[2,1,4,5,6,7],
+    [2,2,5,6,8,9],[3,3,6,8,9,8],[3,2,5,7,8,7]];
+  const g=document.getElementById('heat');let h='<div class="h"></div>';
+  cols.forEach(c=>h+=`<div class="h">${c}</div>`);
+  days.forEach((d,i)=>{h+=`<div class="d">${d}</div>`;
+    data[i].forEach(v=>{const o=(0.10+v/9*0.9).toFixed(2);
+      h+=`<div class="cell" style="background:rgba(var(--heat),${o})" title="${d} ${v*12} interacciones"></div>`});});
+  g.innerHTML=h;
+})();
+try{const h=(location.hash||'').replace('#','');if(h==='login')show('login');}catch(e){}
+drawCharts();
+matchMedia('(prefers-color-scheme:dark)').addEventListener('change',()=>{if(!document.documentElement.getAttribute('data-theme'))setTimeout(drawCharts,30)});
+</script>

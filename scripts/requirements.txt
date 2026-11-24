@@ -1,0 +1,3 @@
+# Solo se necesita para la etapa 8 (carga en la nube).
+# La limpieza y exportación (etapas 1-7) corren sin dependencias externas.
+psycopg2-binary>=2.9
