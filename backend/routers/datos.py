@@ -1,10 +1,15 @@
 # -*- coding: utf-8 -*-
 """Fase 4 - API REST de datos. Todas las rutas exigen token (JWT).
 Modelo normalizado (3NF): los textos viven en catalogos; aqui se hace JOIN
-para devolver los NOMBRES, conservando las MISMAS claves de respuesta."""
-from datetime import date
+para devolver los NOMBRES, conservando las MISMAS claves de respuesta.
+Incluye ademas la administracion de interacciones (crear / editar / borrar),
+pensada para operarse desde Postman en la demostracion de la Fase 5."""
+import uuid
+from datetime import date, datetime, timezone
+from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 
 from .. import db, security
 
@@ -52,6 +57,75 @@ _SELECT_USUARIO = (
     " pl.nombre AS plataforma_principal, u.es_artista, est.nombre AS estatus,"
     " u.consentimiento_datos, p.nombre AS pais"
 )
+
+# Lista blanca de catalogos editables: campo de entrada -> (tabla, col_id, col_fk).
+# Los nombres salen de ESTE diccionario fijo, nunca del usuario -> es seguro
+# interpolarlos en el SQL; los VALORES siempre van como parametros (%s).
+_CATALOGOS = {
+    "canal": ("canales", "id", "id_canal"),
+    "tipo": ("tipos_interaccion", "id", "id_tipo"),
+    "tema": ("temas", "id", "id_tema"),
+    "idioma": ("idiomas", "id", "id_idioma"),
+    "dispositivo": ("dispositivos", "id_dispositivo", "id_dispositivo"),
+}
+
+
+class InteraccionIn(BaseModel):
+    """Datos para CREAR una interaccion. Los catalogos se dan por NOMBRE."""
+    id_usuario: str = Field(..., min_length=1, description="Debe existir en el padron")
+    canal: Optional[str] = None
+    tipo: Optional[str] = None
+    tema: Optional[str] = None
+    idioma: Optional[str] = None
+    dispositivo: Optional[str] = None
+    texto: Optional[str] = None
+    sentimiento: Optional[float] = Field(None, ge=-1, le=1)
+    reacciones_recibidas: Optional[int] = Field(None, ge=0)
+    fecha_hora: Optional[datetime] = None
+    id_interaccion: Optional[str] = Field(None, description="Opcional; si falta se genera uno")
+
+
+class InteraccionUpdate(BaseModel):
+    """Campos a MODIFICAR. Solo se tocan los que se envian."""
+    canal: Optional[str] = None
+    tipo: Optional[str] = None
+    tema: Optional[str] = None
+    idioma: Optional[str] = None
+    dispositivo: Optional[str] = None
+    texto: Optional[str] = None
+    sentimiento: Optional[float] = Field(None, ge=-1, le=1)
+    reacciones_recibidas: Optional[int] = Field(None, ge=0)
+    fecha_hora: Optional[datetime] = None
+
+
+def _resolver_catalogo(cur, tabla, col_id, valor):
+    """Devuelve el id del valor en el catalogo; si no existe, lo crea.
+    Cadena vacia o None -> None. tabla/col_id vienen de _CATALOGOS (fijos)."""
+    valor = (valor or "").strip()
+    if not valor:
+        return None
+    cur.execute("SELECT " + col_id + " FROM " + tabla + " WHERE nombre = %s", (valor,))
+    fila = cur.fetchone()
+    if fila is not None:
+        return fila[0]
+    # Los catalogos se cargaron en el ETL con IDs explicitos, asi que la secuencia
+    # SERIAL quedo sin avanzar; calculamos el id con MAX+1 para no chocar con el PK.
+    cur.execute(
+        "INSERT INTO " + tabla + " (" + col_id + ", nombre)"
+        " VALUES ((SELECT COALESCE(MAX(" + col_id + "), 0) + 1 FROM " + tabla + "), %s)"
+        " RETURNING " + col_id,
+        (valor,),
+    )
+    return cur.fetchone()[0]
+
+
+def _leer_interaccion(id_interaccion):
+    """Relee una interaccion con los NOMBRES de catalogo (mismas claves que el GET)."""
+    return db.fetch_one(
+        "SELECT " + _SELECT_INTERACCION + " FROM interacciones i" + _JOINS_INTERACCIONES +
+        " WHERE i.id_interaccion = %s",
+        (id_interaccion,),
+    )
 
 
 def _armar_filtros_interacciones(
@@ -148,3 +222,90 @@ def obtener_usuario(id_usuario: str):
 def listar_dispositivos():
     """Catalogo de dispositivos."""
     return {"datos": db.fetch_all("SELECT id_dispositivo, nombre FROM dispositivos ORDER BY nombre")}
+
+
+# ---------------------------------------------------------------------------
+# Administracion de interacciones (Fase 4 "administrar" + demo de la Fase 5).
+# Pensado para operarse desde Postman: al crear/editar/borrar, los KPIs del
+# WebSocket se recalculan desde la base y el tablero lo refleja en vivo.
+# ---------------------------------------------------------------------------
+@router.post("/interacciones", status_code=201)
+def crear_interaccion(payload: InteraccionIn):
+    """Crea una interaccion. Valida que el usuario exista; resuelve los
+    catalogos por nombre (los crea si son nuevos). Devuelve la interaccion creada."""
+    with db.connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT 1 FROM usuarios WHERE id_usuario = %s", (payload.id_usuario,))
+            if cur.fetchone() is None:
+                raise HTTPException(
+                    status_code=400,
+                    detail="id_usuario '%s' no existe en el padron" % payload.id_usuario,
+                )
+
+            id_int = (payload.id_interaccion or "").strip() or ("IAPI-" + uuid.uuid4().hex[:10])
+            cur.execute("SELECT 1 FROM interacciones WHERE id_interaccion = %s", (id_int,))
+            if cur.fetchone() is not None:
+                raise HTTPException(
+                    status_code=409, detail="id_interaccion '%s' ya existe" % id_int
+                )
+
+            ids = {}
+            for campo, (tabla, col_id, _col_fk) in _CATALOGOS.items():
+                ids[campo] = _resolver_catalogo(cur, tabla, col_id, getattr(payload, campo))
+
+            fecha = payload.fecha_hora or datetime.now(timezone.utc)
+            cur.execute(
+                "INSERT INTO interacciones (id_interaccion, id_usuario, fecha_hora, id_canal,"
+                " id_tipo, texto, id_tema, sentimiento, id_idioma, id_dispositivo,"
+                " reacciones_recibidas) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                (id_int, payload.id_usuario, fecha, ids["canal"], ids["tipo"], payload.texto,
+                 ids["tema"], payload.sentimiento, ids["idioma"], ids["dispositivo"],
+                 payload.reacciones_recibidas),
+            )
+        conn.commit()
+    return _leer_interaccion(id_int)
+
+
+@router.put("/interacciones/{id_interaccion}")
+def actualizar_interaccion(id_interaccion: str, payload: InteraccionUpdate):
+    """Modifica solo los campos enviados. 404 si la interaccion no existe."""
+    campos = payload.model_dump(exclude_unset=True)
+    if not campos:
+        raise HTTPException(status_code=400, detail="No se envio ningun campo para actualizar")
+
+    with db.connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT 1 FROM interacciones WHERE id_interaccion = %s", (id_interaccion,))
+            if cur.fetchone() is None:
+                raise HTTPException(status_code=404, detail="Interaccion no encontrada")
+
+            sets, valores = [], []
+            for campo, valor in campos.items():
+                if campo in _CATALOGOS:
+                    tabla, col_id, col_fk = _CATALOGOS[campo]
+                    sets.append(col_fk + " = %s")
+                    valores.append(_resolver_catalogo(cur, tabla, col_id, valor))
+                else:  # texto, sentimiento, reacciones_recibidas, fecha_hora (nombres fijos del modelo)
+                    sets.append(campo + " = %s")
+                    valores.append(valor)
+            valores.append(id_interaccion)
+            cur.execute(
+                "UPDATE interacciones SET " + ", ".join(sets) + " WHERE id_interaccion = %s",
+                valores,
+            )
+        conn.commit()
+    return _leer_interaccion(id_interaccion)
+
+
+@router.delete("/interacciones/{id_interaccion}")
+def eliminar_interaccion(id_interaccion: str):
+    """Borra una interaccion (y su ubicacion asociada). 404 si no existe."""
+    with db.connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT 1 FROM interacciones WHERE id_interaccion = %s", (id_interaccion,))
+            if cur.fetchone() is None:
+                raise HTTPException(status_code=404, detail="Interaccion no encontrada")
+            cur.execute("DELETE FROM ubicacion_interaccion WHERE id_interaccion = %s", (id_interaccion,))
+            cur.execute("DELETE FROM interacciones WHERE id_interaccion = %s", (id_interaccion,))
+        conn.commit()
+    return {"eliminado": id_interaccion}

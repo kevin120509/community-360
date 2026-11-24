@@ -24,15 +24,28 @@ _cargar_env()
 
 
 def get_connection():
-    """Devuelve una conexion psycopg2 nueva a la base en la nube."""
-    return psycopg2.connect(
-        host=os.environ["YB_HOST"],
-        port=os.environ.get("YB_PORT", "5433"),
-        dbname=os.environ.get("YB_DB", "yugabyte"),
-        user=os.environ.get("YB_USER", "admin"),
-        password=os.environ["YB_PASSWORD"],
-        sslmode=os.environ.get("YB_SSLMODE", "require"),
-    )
+    """Devuelve una conexion psycopg2 nueva a la base en la nube.
+    El nivel gratuito de YugabyteDB a veces corta conexiones ociosas
+    ('SSL error: unexpected eof'); por eso reintenta un par de veces."""
+    import time
+
+    ultimo_error = None
+    for intento in range(3):
+        try:
+            return psycopg2.connect(
+                host=os.environ["YB_HOST"],
+                port=os.environ.get("YB_PORT", "5433"),
+                dbname=os.environ.get("YB_DB", "yugabyte"),
+                user=os.environ.get("YB_USER", "admin"),
+                password=os.environ["YB_PASSWORD"],
+                sslmode=os.environ.get("YB_SSLMODE", "require"),
+                connect_timeout=10,
+            )
+        except psycopg2.OperationalError as e:
+            ultimo_error = e
+            if intento < 2:
+                time.sleep(0.8)
+    raise ultimo_error
 
 
 @contextmanager
