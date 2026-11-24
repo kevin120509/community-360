@@ -3,14 +3,25 @@
 -- Ejecutado por el ETL antes de la carga. Idempotente.
 
 -- 1) Padrón de usuarios (sin datos de ubicación)
+CREATE TABLE IF NOT EXISTS intereses (id SERIAL PRIMARY KEY, nombre VARCHAR UNIQUE NOT NULL);
+CREATE TABLE IF NOT EXISTS plataformas (id SERIAL PRIMARY KEY, nombre VARCHAR UNIQUE NOT NULL);
+CREATE TABLE IF NOT EXISTS especies (id SERIAL PRIMARY KEY, nombre VARCHAR UNIQUE NOT NULL);
+CREATE TABLE IF NOT EXISTS rangos_edad (id SERIAL PRIMARY KEY, nombre VARCHAR UNIQUE NOT NULL);
+CREATE TABLE IF NOT EXISTS estatus_usuario (id SERIAL PRIMARY KEY, nombre VARCHAR UNIQUE NOT NULL);
+CREATE TABLE IF NOT EXISTS canales (id SERIAL PRIMARY KEY, nombre VARCHAR UNIQUE NOT NULL);
+CREATE TABLE IF NOT EXISTS tipos_interaccion (id SERIAL PRIMARY KEY, nombre VARCHAR UNIQUE NOT NULL);
+CREATE TABLE IF NOT EXISTS temas (id SERIAL PRIMARY KEY, nombre VARCHAR UNIQUE NOT NULL);
+CREATE TABLE IF NOT EXISTS idiomas (id SERIAL PRIMARY KEY, nombre VARCHAR UNIQUE NOT NULL);
+CREATE TABLE IF NOT EXISTS paises (id SERIAL PRIMARY KEY, nombre VARCHAR UNIQUE NOT NULL);
+
 CREATE TABLE IF NOT EXISTS usuarios (
     id_usuario            VARCHAR PRIMARY KEY,
     alias                 VARCHAR NOT NULL,
     fecha_ingreso         DATE,
-    rango_edad            VARCHAR,
-    especie_fursona       VARCHAR,
-    interes_principal     VARCHAR,
-    plataforma_principal  VARCHAR,
+    id_rango_edad         INTEGER REFERENCES rangos_edad(id),
+    id_especie            INTEGER REFERENCES especies(id),
+    id_interes            INTEGER REFERENCES intereses(id),
+    id_plataforma         INTEGER REFERENCES plataformas(id),
     es_artista            BOOLEAN,
     mensajes_30d          INTEGER,
     reacciones_30d        INTEGER,
@@ -18,7 +29,7 @@ CREATE TABLE IF NOT EXISTS usuarios (
     comisiones_compradas  INTEGER,
     sentimiento_promedio  NUMERIC,
     ultima_actividad      DATE,
-    estatus               VARCHAR,
+    id_estatus            INTEGER REFERENCES estatus_usuario(id),
     consentimiento_datos  BOOLEAN
 );
 
@@ -31,7 +42,7 @@ CREATE TABLE IF NOT EXISTS dispositivos (
 -- 3) Ubicación del usuario (1 a 1). Solo existe para quien dio consentimiento.
 CREATE TABLE IF NOT EXISTS ubicacion_usuario (
     id_usuario    VARCHAR PRIMARY KEY REFERENCES usuarios(id_usuario),
-    pais          VARCHAR,
+    id_pais       INTEGER REFERENCES paises(id),
     estado        VARCHAR,
     ciudad        VARCHAR,
     latitud       NUMERIC,
@@ -44,12 +55,12 @@ CREATE TABLE IF NOT EXISTS interacciones (
     id_interaccion        VARCHAR PRIMARY KEY,
     id_usuario            VARCHAR REFERENCES usuarios(id_usuario),
     fecha_hora            TIMESTAMPTZ,
-    canal                 VARCHAR,
-    tipo                  VARCHAR,
+    id_canal              INTEGER REFERENCES canales(id),
+    id_tipo               INTEGER REFERENCES tipos_interaccion(id),
     texto                 TEXT,
-    tema                  VARCHAR,
+    id_tema               INTEGER REFERENCES temas(id),
     sentimiento           NUMERIC,
-    idioma                VARCHAR,
+    id_idioma             INTEGER REFERENCES idiomas(id),
     id_dispositivo        BIGINT REFERENCES dispositivos(id_dispositivo),
     longitud_texto        INTEGER,
     reacciones_recibidas  INTEGER,
@@ -60,7 +71,7 @@ CREATE TABLE IF NOT EXISTS interacciones (
 -- 5) Ubicación de la interacción (1 a 1). Solo para interacciones de usuarios con consentimiento.
 CREATE TABLE IF NOT EXISTS ubicacion_interaccion (
     id_interaccion  VARCHAR PRIMARY KEY REFERENCES interacciones(id_interaccion),
-    pais            VARCHAR,
+    id_pais         INTEGER REFERENCES paises(id),
     estado          VARCHAR,
     ciudad          VARCHAR
 );

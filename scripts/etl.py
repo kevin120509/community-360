@@ -89,19 +89,56 @@ def parse_etiquetas(v):
     return [p for p in partes if p]
 
 # ---------------------------------------------------------------- Columnas (modelo normalizado)
-COLS_USUARIOS = ["id_usuario","alias","fecha_ingreso","rango_edad","especie_fursona",
-    "interes_principal","plataforma_principal","es_artista","mensajes_30d",
+COLS_USUARIOS = ["id_usuario","alias","fecha_ingreso","id_rango_edad","id_especie",
+    "id_interes","id_plataforma","es_artista","mensajes_30d",
     "reacciones_30d","eventos_asistidos","comisiones_compradas",
-    "sentimiento_promedio","ultima_actividad","estatus","consentimiento_datos"]
-COLS_UBIC_USUARIO = ["id_usuario","pais","estado","ciudad","latitud","longitud","zona_horaria"]
+    "sentimiento_promedio","ultima_actividad","id_estatus","consentimiento_datos"]
+COLS_UBIC_USUARIO = ["id_usuario","id_pais","estado","ciudad","latitud","longitud","zona_horaria"]
 COLS_DISPOSITIVOS = ["id_dispositivo","nombre"]
-COLS_INTERACCIONES = ["id_interaccion","id_usuario","fecha_hora","canal","tipo","texto",
-    "tema","sentimiento","idioma","id_dispositivo","longitud_texto",
+COLS_INTERACCIONES = ["id_interaccion","id_usuario","fecha_hora","id_canal","id_tipo","texto",
+    "id_tema","sentimiento","id_idioma","id_dispositivo","longitud_texto",
     "reacciones_recibidas","etiquetas","metadatos"]
-COLS_UBIC_INTERACCION = ["id_interaccion","pais","estado","ciudad"]
+COLS_UBIC_INTERACCION = ["id_interaccion","id_pais","estado","ciudad"]
+
+# Catálogos textuales nuevos. Cada especificación indica tabla, columna cruda,
+# columna FK resultante y normalización, aplicada igual al construir y consultar.
+ESPEC_CATALOGOS = {
+    "intereses": ("interes_principal", "id_interes", txt),
+    "plataformas": ("plataforma_principal", "id_plataforma", txt),
+    "especies": ("especie_fursona", "id_especie", txt),
+    "rangos_edad": ("rango_edad", "id_rango_edad", txt),
+    "estatus_usuario": ("estatus", "id_estatus", lambda v: (txt(v) or "").lower() or None),
+    "canales": ("canal", "id_canal", txt),
+    "tipos_interaccion": ("tipo", "id_tipo", lambda v: (txt(v) or "").lower() or None),
+    "temas": ("tema", "id_tema", lambda v: (txt(v) or "").lower() or None),
+    "idiomas": ("idioma", "id_idioma", lambda v: (txt(v) or "").lower() or None),
+    "paises": ("pais", "id_pais", txt),
+}
+
+def construir_catalogo(filas, columna, normalizar=txt):
+    """Devuelve mapa valor->ID y filas {id, nombre}, en orden de aparición."""
+    mapa, catalogo = {}, []
+    for fila in filas:
+        valor = normalizar(fila.get(columna))
+        if valor is not None and valor not in mapa:
+            identificador = len(mapa) + 1
+            mapa[valor] = identificador
+            catalogo.append({"id": identificador, "nombre": valor})
+    return mapa, catalogo
+
+def construir_catalogos(usuarios_crudos, interacciones_crudas):
+    catalogos, mapas = {}, {}
+    for tabla, (columna, _, normalizar) in ESPEC_CATALOGOS.items():
+        filas = usuarios_crudos if tabla in ("intereses", "plataformas", "especies", "rangos_edad", "estatus_usuario") else interacciones_crudas
+        if tabla == "paises":
+            filas = list(usuarios_crudos) + list(interacciones_crudas)
+        mapa, valores = construir_catalogo(filas, columna, normalizar)
+        mapas[tabla] = mapa
+        catalogos[tabla] = [{"id": r["id"], "nombre": r["nombre"]} for r in valores]
+    return mapas, catalogos
 
 # ---------------------------------------------------------------- Limpieza USUARIOS
-def limpiar_usuarios(crudos, bitacora):
+def limpiar_usuarios(crudos, mapas_catalogo, bitacora):
     bitacora["registros_recibidos"] = len(crudos)
     vistos, usuarios, ubicaciones, dup = set(), [], [], 0
     nulos = sin_ubic = 0
@@ -116,10 +153,10 @@ def limpiar_usuarios(crudos, bitacora):
             "id_usuario": idu,
             "alias": txt(fila.get("alias")),
             "fecha_ingreso": fecha_iso(fila.get("fecha_ingreso")),
-            "rango_edad": txt(fila.get("rango_edad")),
-            "especie_fursona": txt(fila.get("especie_fursona")),
-            "interes_principal": txt(fila.get("interes_principal")),
-            "plataforma_principal": txt(fila.get("plataforma_principal")),
+            "id_rango_edad": mapas_catalogo["rangos_edad"].get(txt(fila.get("rango_edad"))),
+            "id_especie": mapas_catalogo["especies"].get(txt(fila.get("especie_fursona"))),
+            "id_interes": mapas_catalogo["intereses"].get(txt(fila.get("interes_principal"))),
+            "id_plataforma": mapas_catalogo["plataformas"].get(txt(fila.get("plataforma_principal"))),
             "es_artista": a_bool(fila.get("es_artista")),
             "mensajes_30d": a_int(fila.get("mensajes_30d")),
             "reacciones_30d": a_int(fila.get("reacciones_30d")),
@@ -127,7 +164,7 @@ def limpiar_usuarios(crudos, bitacora):
             "comisiones_compradas": a_int(fila.get("comisiones_compradas")),
             "sentimiento_promedio": a_float(fila.get("sentimiento_promedio")),
             "ultima_actividad": fecha_iso(fila.get("ultima_actividad")),
-            "estatus": (txt(fila.get("estatus")) or "").lower() or None,
+            "id_estatus": mapas_catalogo["estatus_usuario"].get((txt(fila.get("estatus")) or "").lower() or None),
             "consentimiento_datos": consent,
         }
         nulos += sum(1 for c in COLS_USUARIOS if u.get(c) is None)
@@ -138,7 +175,7 @@ def limpiar_usuarios(crudos, bitacora):
         else:
             ubicaciones.append({
                 "id_usuario": idu,
-                "pais": txt(fila.get("pais")),
+                "id_pais": mapas_catalogo["paises"].get(txt(fila.get("pais"))),
                 "estado": txt(fila.get("estado")),
                 "ciudad": txt(fila.get("ciudad")),
                 "latitud": a_float(fila.get("latitud")),
@@ -167,7 +204,7 @@ def construir_dispositivos(crudos):
     return mapa, catalogo
 
 # ---------------------------------------------------------------- Limpieza INTERACCIONES
-def limpiar_interacciones(crudos, ids_validos, ids_sin_consent, dispo, bitacora):
+def limpiar_interacciones(crudos, ids_validos, ids_sin_consent, dispo, mapas_catalogo, bitacora):
     bitacora["registros_recibidos"] = len(crudos)
     vistos, interacciones, ubicaciones, cuarentena, dup = set(), [], [], [], 0
     nulos = huerfanas = sin_ubic = 0
@@ -188,12 +225,12 @@ def limpiar_interacciones(crudos, ids_validos, ids_sin_consent, dispo, bitacora)
             "id_interaccion": idi,
             "id_usuario": idu,
             "fecha_hora": timestamp_utc(fila.get("timestamp") or fila.get("fecha_hora")),
-            "canal": txt(fila.get("canal")),
-            "tipo": (txt(fila.get("tipo")) or "").lower() or None,
+            "id_canal": mapas_catalogo["canales"].get(txt(fila.get("canal"))),
+            "id_tipo": mapas_catalogo["tipos_interaccion"].get((txt(fila.get("tipo")) or "").lower() or None),
             "texto": txt(fila.get("texto")),
-            "tema": (txt(fila.get("tema")) or "").lower() or None,
+            "id_tema": mapas_catalogo["temas"].get((txt(fila.get("tema")) or "").lower() or None),
             "sentimiento": a_float(fila.get("sentimiento")),
-            "idioma": (txt(fila.get("idioma")) or "").lower() or None,
+            "id_idioma": mapas_catalogo["idiomas"].get((txt(fila.get("idioma")) or "").lower() or None),
             "id_dispositivo": dispo.get((fila.get("dispositivo") or "").strip()),
             "longitud_texto": a_int(fila.get("longitud_texto")),
             "reacciones_recibidas": a_int(fila.get("reacciones_recibidas")),
@@ -208,7 +245,7 @@ def limpiar_interacciones(crudos, ids_validos, ids_sin_consent, dispo, bitacora)
         else:
             ubicaciones.append({
                 "id_interaccion": idi,
-                "pais": txt(fila.get("pais")),
+                "id_pais": mapas_catalogo["paises"].get(txt(fila.get("pais"))),
                 "estado": txt(fila.get("estado")),
                 "ciudad": txt(fila.get("ciudad")),
             })
@@ -262,8 +299,10 @@ def cargar_en_nube(datos, bitacoras):
     cur = conn.cursor()
     with open(os.path.join(AQUI, "schema.sql"), encoding="utf-8") as f:
         cur.execute(f.read())
+    tablas_catalogo = list(ESPEC_CATALOGOS)
     cur.execute("TRUNCATE ubicacion_interaccion, ubicacion_usuario, interacciones, "
-                "usuarios, dispositivos, cuarentena_interacciones RESTART IDENTITY CASCADE;")
+                "usuarios, dispositivos, " + ", ".join(tablas_catalogo) +
+                ", cuarentena_interacciones RESTART IDENTITY CASCADE;")
 
     def ins(tabla, cols, filas, jcols=()):
         if not filas: return
@@ -272,6 +311,8 @@ def cargar_en_nube(datos, bitacoras):
                        [fila(r) for r in filas])
 
     ins("dispositivos", COLS_DISPOSITIVOS, datos["dispositivos"])
+    for tabla in tablas_catalogo:
+        ins(tabla, ["id", "nombre"], datos["catalogos"][tabla])
     ins("usuarios", COLS_USUARIOS, datos["usuarios"])
     ins("ubicacion_usuario", COLS_UBIC_USUARIO, datos["ubic_usuario"])
     ins("interacciones", COLS_INTERACCIONES, datos["interacciones"], jcols=("etiquetas","metadatos"))
@@ -286,9 +327,9 @@ def cargar_en_nube(datos, bitacoras):
              b["registros_transformados"], b["registros_rechazados"], Json(b["detalle_calidad"])))
     conn.commit()
     cur.close(); conn.close()
-    print("  [carga] OK -> dispositivos:%d usuarios:%d ubic_usuario:%d interacciones:%d "
+    print("  [carga] OK -> catalogos:%d dispositivos:%d usuarios:%d ubic_usuario:%d interacciones:%d "
           "ubic_interaccion:%d cuarentena:%d" % (
-          len(datos["dispositivos"]), len(datos["usuarios"]), len(datos["ubic_usuario"]),
+          len(tablas_catalogo), len(datos["dispositivos"]), len(datos["usuarios"]), len(datos["ubic_usuario"]),
           len(datos["interacciones"]), len(datos["ubic_interaccion"]), len(datos["cuarentena"])))
     return True
 
@@ -314,7 +355,8 @@ def main():
     i_crudos = leer_csv(F_INTERACCIONES)
 
     bit_u = {"archivo": "usuarios"}
-    usuarios, ubic_usuario = limpiar_usuarios(u_crudos, bit_u)
+    mapas_catalogo, catalogos = construir_catalogos(u_crudos, i_crudos)
+    usuarios, ubic_usuario = limpiar_usuarios(u_crudos, mapas_catalogo, bit_u)
 
     ids_validos = {u["id_usuario"] for u in usuarios}
     ids_sin_consent = {u["id_usuario"] for u in usuarios if u["consentimiento_datos"] is False}
@@ -322,9 +364,9 @@ def main():
 
     bit_i = {"archivo": "interacciones"}
     interacciones, ubic_interaccion, cuarentena = limpiar_interacciones(
-        i_crudos, ids_validos, ids_sin_consent, dispo_mapa, bit_i)
+        i_crudos, ids_validos, ids_sin_consent, dispo_mapa, mapas_catalogo, bit_i)
 
-    datos = {"dispositivos": dispositivos, "usuarios": usuarios, "ubic_usuario": ubic_usuario,
+    datos = {"catalogos": catalogos, "dispositivos": dispositivos, "usuarios": usuarios, "ubic_usuario": ubic_usuario,
              "interacciones": interacciones, "ubic_interaccion": ubic_interaccion,
              "cuarentena": cuarentena}
 
@@ -332,6 +374,8 @@ def main():
     exportar_csv(os.path.join(DIR_LIMPIOS, "usuarios_limpio.csv"), usuarios, COLS_USUARIOS)
     exportar_csv(os.path.join(DIR_LIMPIOS, "ubicacion_usuario.csv"), ubic_usuario, COLS_UBIC_USUARIO)
     exportar_csv(os.path.join(DIR_LIMPIOS, "dispositivos.csv"), dispositivos, COLS_DISPOSITIVOS)
+    for tabla, filas in catalogos.items():
+        exportar_csv(os.path.join(DIR_LIMPIOS, tabla + ".csv"), filas, ["id", "nombre"])
     exportar_csv(os.path.join(DIR_LIMPIOS, "interacciones_limpio.csv"), interacciones, COLS_INTERACCIONES)
     exportar_csv(os.path.join(DIR_LIMPIOS, "ubicacion_interaccion.csv"), ubic_interaccion, COLS_UBIC_INTERACCION)
     exportar_csv(os.path.join(DIR_LIMPIOS, "cuarentena.csv"), cuarentena,
