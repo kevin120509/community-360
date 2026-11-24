@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
 import { Activity, ArrowUpRight, BarChart3, Globe2, Home, LockKeyhole, LogOut, MessageSquareText, Radio, Users, Wifi, WifiOff } from 'lucide-react'
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { API_URL, apiFetch, type EdadRow, type Interaction, type Kpis, type LiveEvent, type SentimientoRow, type TemaRow, WS_URL } from './lib/api'
@@ -128,6 +128,148 @@ function Metric({ title, value, detail, icon, accent = 'blue', loading = false, 
     <div className="flex items-start justify-between"><p className="text-sm text-slate-400">{title}</p><span className={`grid h-9 w-9 place-items-center rounded-lg ${accent === 'blue' ? 'bg-blue-500/10 text-blue-300' : 'bg-amber-500/10 text-amber-300'}`}>{icon}</span></div>
     <p className={`mt-5 font-code text-3xl font-medium tracking-tight text-white ${loading ? 'skeleton-line skeleton-number' : ''}`}>{loading ? '' : shown}</p><p className={`mt-2 text-xs text-slate-500 ${loading ? 'skeleton-line skeleton-detail' : ''}`}>{loading ? '' : detail}</p>
   </Card>
+}
+
+type DeviceOption = { id_dispositivo: string | number; nombre: string }
+type UserProfile = { id_usuario: string; alias: string; rango_edad: string; interes_principal: string; plataforma_principal: string; es_artista: boolean; estatus: string; consentimiento_datos: boolean; pais: string }
+
+function InteractionsSection({ token, format }: { token: string; format: Intl.NumberFormat }) {
+  const [devices, setDevices] = useState<DeviceOption[]>([])
+  const [rows, setRows] = useState<Interaction[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [device, setDevice] = useState('')
+  const [sentiment, setSentiment] = useState('')
+  const [topic, setTopic] = useState('')
+  const [debouncedTopic, setDebouncedTopic] = useState('')
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
+  const [selectedUser, setSelectedUser] = useState<string | null>(null)
+  const [profile, setProfile] = useState<UserProfile | null>(null)
+  const [recent, setRecent] = useState<Interaction[]>([])
+  const [detailLoading, setDetailLoading] = useState(false)
+  const [detailError, setDetailError] = useState('')
+  const closeRef = useRef<HTMLButtonElement>(null)
+  const returnFocusRef = useRef<HTMLElement | null>(null)
+
+  useEffect(() => {
+    let active = true
+    apiFetch<{ datos: DeviceOption[] }>('/datos/dispositivos', token)
+      .then(result => { if (active) setDevices(result.datos) })
+      .catch(reason => { if (active) setError(reason instanceof Error ? reason.message : 'No se pudieron cargar los dispositivos.') })
+    return () => { active = false }
+  }, [token])
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedTopic(topic.trim()), 400)
+    return () => window.clearTimeout(timer)
+  }, [topic])
+
+  useEffect(() => {
+    let active = true
+    const params = new URLSearchParams({ limit: '100' })
+    if (device) params.set('dispositivo', device)
+    if (sentiment) params.set('sentimiento', sentiment)
+    if (debouncedTopic) params.set('tema', debouncedTopic)
+    if (from) params.set('desde', from)
+    if (to) params.set('hasta', to)
+    setLoading(true)
+    setError('')
+    apiFetch<{ total: number; limit: number; offset: number; datos: Interaction[] }>(`/datos/interacciones?${params.toString()}`, token)
+      .then(result => { if (active) setRows(result.datos) })
+      .catch(reason => { if (active) { setRows([]); setError(reason instanceof Error ? reason.message : 'No se pudieron cargar las interacciones.') } })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [token, device, sentiment, debouncedTopic, from, to])
+
+  useEffect(() => {
+    if (!selectedUser) return
+    let active = true
+    setDetailLoading(true)
+    setDetailError('')
+    setProfile(null)
+    setRecent([])
+    apiFetch<{ perfil: UserProfile; interacciones: Interaction[] }>(`/datos/usuario/${encodeURIComponent(selectedUser)}`, token)
+      .then(result => { if (active) { setProfile(result.perfil); setRecent(result.interacciones) } })
+      .catch(reason => { if (active) setDetailError(reason instanceof Error ? reason.message : 'No se pudo cargar el perfil.') })
+      .finally(() => { if (active) setDetailLoading(false) })
+    return () => { active = false }
+  }, [token, selectedUser])
+
+  useEffect(() => {
+    if (!selectedUser) return
+    closeRef.current?.focus()
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSelectedUser(null)
+      if (event.key === 'Tab') { event.preventDefault(); closeRef.current?.focus() }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown)
+      returnFocusRef.current?.focus()
+    }
+  }, [selectedUser])
+
+  function clearFilters() {
+    setDevice('')
+    setSentiment('')
+    setTopic('')
+    setDebouncedTopic('')
+    setFrom('')
+    setTo('')
+  }
+
+  function exportCsv() {
+    if (!rows.length) return
+    const headers = ['id_interaccion', 'id_usuario', 'fecha_hora', 'canal', 'tipo', 'tema', 'sentimiento', 'idioma', 'dispositivo', 'reacciones_recibidas']
+    const escape = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`
+    const csv = [headers.join(','), ...rows.map(row => [row.id_interaccion, row.id_usuario, row.fecha_hora, row.canal, row.tipo, row.tema, row.sentimiento, row.idioma, row.dispositivo, row.reacciones_recibidas].map(escape).join(','))].join('\r\n')
+    const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'interacciones.csv'
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(url)
+  }
+
+  function openUser(row: HTMLTableRowElement, userId: string | number) {
+    returnFocusRef.current = row
+    setSelectedUser(String(userId))
+  }
+
+  const inputClass = 'interaction-filter-control'
+  return <>
+    <Card className="data-table-card overflow-hidden">
+      <div className="interaction-card-heading flex items-center justify-between gap-3 px-5 py-4 sm:px-6">
+        <div><h2 className="text-sm font-semibold text-slate-100">Últimas interacciones</h2><p className="mt-1 text-xs text-slate-500">Filtra registros y selecciona una fila para ver el perfil</p></div>
+        <Badge>{loading ? 'Cargando' : `${rows.length} registros`}</Badge>
+      </div>
+      <div className="interaction-filters" aria-label="Filtros de interacciones">
+        <label>Dispositivo<select className={inputClass} value={device} onChange={event => setDevice(event.target.value)}><option value="">Todos</option>{devices.map(item => <option key={item.id_dispositivo} value={item.nombre}>{item.nombre}</option>)}</select></label>
+        <label>Sentimiento<select className={inputClass} value={sentiment} onChange={event => setSentiment(event.target.value)}><option value="">Todos</option><option value="positivo">Positivo</option><option value="neutral">Neutral</option><option value="negativo">Negativo</option></select></label>
+        <label className="interaction-topic-filter">Tema<input className={inputClass} type="search" value={topic} onChange={event => setTopic(event.target.value)} placeholder="Buscar tema…" /></label>
+        <label>Desde<input className={inputClass} type="date" value={from} onChange={event => setFrom(event.target.value)} /></label>
+        <label>Hasta<input className={inputClass} type="date" value={to} onChange={event => setTo(event.target.value)} /></label>
+        <div className="interaction-filter-actions"><Button variant="ghost" onClick={clearFilters}>Limpiar</Button><Button onClick={exportCsv} disabled={!rows.length}>Exportar CSV</Button></div>
+      </div>
+      {error && <p role="alert" className="px-5 py-3 text-sm text-red-300">{error}</p>}
+      <div className="table-scroll overflow-x-auto"><table className="w-full min-w-[780px] border-collapse text-left text-sm"><thead className="border-y border-slate-800 bg-slate-900/40 text-xs text-slate-500"><tr>{['Fecha', 'Usuario', 'Canal', 'Tema', 'Dispositivo', 'Sentimiento', 'Reacciones'].map(item => <th key={item} className="px-5 py-3 font-medium">{item}</th>)}</tr></thead><tbody className="divide-y divide-slate-800/70">{rows.map(item => <tr key={item.id_interaccion} tabIndex={0} onClick={event => openUser(event.currentTarget, item.id_usuario)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openUser(event.currentTarget, item.id_usuario) } }} aria-label={`Ver perfil de usuario ${item.id_usuario}`} className="interaction-row"><td className="whitespace-nowrap px-5 py-3.5 font-code text-xs text-slate-400">{item.fecha_hora ? new Date(item.fecha_hora).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' }) : '—'}</td><td className="px-5 py-3.5 text-slate-300">{item.id_usuario}</td><td className="px-5 py-3.5"><Badge tone="slate">{item.canal}</Badge></td><td className="px-5 py-3.5 text-slate-300">{item.tema}</td><td className="px-5 py-3.5 text-slate-400">{item.dispositivo ?? '—'}</td><td className={`px-5 py-3.5 font-code text-xs ${item.sentimiento >= 0 ? 'text-emerald-400' : 'text-amber-400'}`}>{item.sentimiento.toFixed(3)}</td><td className="px-5 py-3.5 font-code text-xs text-slate-400">{format.format(item.reacciones_recibidas)}</td></tr>)}</tbody></table>
+        {!loading && !error && rows.length === 0 && <div className="px-5 py-10 text-center text-sm text-slate-400">Sin resultados</div>}
+        {loading && <div role="status" className="px-5 py-5 text-center text-sm text-slate-500">Cargando interacciones…</div>}
+      </div>
+    </Card>
+    {selectedUser && <div className="interaction-modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) setSelectedUser(null) }}>
+      <section className="interaction-detail-panel" role="dialog" aria-modal="true" aria-labelledby="interaction-detail-title">
+        <div className="interaction-detail-heading"><div><p className="text-xs font-semibold uppercase tracking-wider text-amber-300">Perfil de usuario</p><h2 id="interaction-detail-title" className="mt-1 text-xl font-semibold text-white">{profile?.alias || selectedUser}</h2></div><button ref={closeRef} type="button" className="interaction-close" onClick={() => setSelectedUser(null)}>Cerrar</button></div>
+        {detailLoading && <p role="status" className="py-8 text-sm text-slate-400">Cargando perfil…</p>}
+        {detailError && <p role="alert" className="py-5 text-sm text-red-300">{detailError}</p>}
+        {profile && <><dl className="interaction-profile-grid">{[['Alias', profile.alias], ['País', profile.pais], ['Rango de edad', profile.rango_edad], ['Interés principal', profile.interes_principal], ['Plataforma principal', profile.plataforma_principal], ['Artista', profile.es_artista ? 'Sí' : 'No'], ['Estatus', profile.estatus], ['Consentimiento de datos', profile.consentimiento_datos ? 'Sí' : 'No']].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || '—'}</dd></div>)}</dl><div className="interaction-recent"><h3 className="mb-3 text-sm font-semibold text-slate-100">Interacciones recientes</h3>{recent.length ? <ul className="space-y-2">{recent.map(item => <li key={item.id_interaccion} className="interaction-recent-item"><div><p className="text-sm text-slate-200">{item.tema || 'Sin tema'}</p><p className="mt-1 text-xs text-slate-500">{item.fecha_hora ? new Date(item.fecha_hora).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' }) : 'Fecha no disponible'} · {item.canal}</p></div><span className="font-code text-xs text-amber-300">{item.sentimiento.toFixed(3)}</span></li>)}</ul> : <p className="text-sm text-slate-500">Sin interacciones recientes.</p>}</div></>}
+      </section>
+    </div>}
+  </>
 }
 
 function ChartSkeleton({ title, hint, order, reducedMotion }: { title: string; hint: string; order: number; reducedMotion: boolean }) {
@@ -288,10 +430,7 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
         </>)}
         {activeSection === 'tiempo-real' && <Card className="chart-card live-feed-card p-5 sm:p-6"><div className="mb-5 flex items-start justify-between"><div><h2 className="text-sm font-semibold text-slate-100">Actividad en vivo</h2><p className="mt-1 text-xs text-slate-500">Eventos recientes del canal en tiempo real</p></div><Badge tone={connected ? 'blue' : 'amber'}>{connected ? 'Conectado' : 'Reconectando'}</Badge></div>{live.length ? <ul className="space-y-2" aria-live="polite">{live.map((item, i) => <li key={`${item.usuario}-${i}`} className="flex items-center justify-between gap-3 rounded-lg border border-slate-800/80 bg-[#09111e] px-3 py-2.5"><div className="min-w-0"><p className="truncate text-sm font-medium text-slate-200">{item.usuario}<span className="font-normal text-slate-500"> · {item.tema}</span></p><p className="mt-1 truncate text-xs text-slate-500">{item.canal} / {item.dispositivo}</p></div><span className={`shrink-0 font-code text-xs ${item.sentimiento >= 0 ? 'text-emerald-400' : 'text-amber-400'}`}>{item.sentimiento.toFixed(3)}</span></li>)}</ul> : <div className="grid h-52 place-items-center rounded-lg border border-dashed border-slate-800 text-center"><div><Globe2 size={22} className="mx-auto text-slate-600" /><p className="mt-3 text-sm text-slate-400">Esperando eventos</p><p className="mt-1 text-xs text-slate-600">Aparecerán aquí al llegar</p></div></div>}</Card>}
       </div>}
-      {activeSection === 'interacciones' && <Card className="data-table-card overflow-hidden">
-        <div className="flex items-center justify-between gap-3 px-5 py-4 sm:px-6"><div><h2 className="text-sm font-semibold text-slate-100">Últimas interacciones</h2><p className="mt-1 text-xs text-slate-500">Registros más recientes recibidos de la API</p></div><Badge>{data ? `${data.interactions.length} registros` : 'Cargando'}</Badge></div>
-        <div className="table-scroll overflow-x-auto"><table className="w-full min-w-[780px] border-collapse text-left text-sm"><thead className="border-y border-slate-800 bg-slate-900/40 text-xs text-slate-500"><tr>{['Fecha', 'Usuario', 'Canal', 'Tema', 'Dispositivo', 'Sentimiento', 'Reacciones'].map(item => <th key={item} className="px-5 py-3 font-medium">{item}</th>)}</tr></thead><tbody className="divide-y divide-slate-800/70">{data?.interactions.map(item => <tr key={item.id_interaccion} className="transition-colors hover:bg-slate-900/40"><td className="whitespace-nowrap px-5 py-3.5 font-code text-xs text-slate-400">{item.fecha_hora ? new Date(item.fecha_hora).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' }) : '—'}</td><td className="px-5 py-3.5 text-slate-300">{item.id_usuario}</td><td className="px-5 py-3.5"><Badge tone="slate">{item.canal}</Badge></td><td className="px-5 py-3.5 text-slate-300">{item.tema}</td><td className="px-5 py-3.5 text-slate-400">{item.dispositivo ?? '—'}</td><td className={`px-5 py-3.5 font-code text-xs ${item.sentimiento >= 0 ? 'text-emerald-400' : 'text-amber-400'}`}>{item.sentimiento.toFixed(3)}</td><td className="px-5 py-3.5 font-code text-xs text-slate-400">{format.format(item.reacciones_recibidas)}</td></tr>)}</tbody></table>{data?.interactions.length === 0 && <div className="px-5 py-10 text-center text-sm text-slate-500">No hay interacciones registradas.</div>}</div>
-      </Card>}
+      {activeSection === 'interacciones' && <InteractionsSection token={token} format={format} />}
       <footer className="mt-8 flex items-center justify-between border-t border-slate-800/70 pt-4 text-xs text-slate-600"><span>COMMUNITY 360</span><span>Datos conectados a la API</span></footer>
       </section>
     </div>

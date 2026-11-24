@@ -16,7 +16,7 @@ export type EdadRow = { rango_edad: string; total: number }
 
 export type Interaction = {
   id_interaccion: number
-  id_usuario: number
+  id_usuario: string | number
   fecha_hora: string
   canal: string
   tipo: string
