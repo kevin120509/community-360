@@ -1,8 +1,11 @@
 # -*- coding: utf-8 -*-
 """Fase 4 - Consultas agregadas para el dashboard. Todas exigen token (JWT)."""
-from fastapi import APIRouter, Depends
+from datetime import date
+
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from .. import db, security
+from .datos import _SENTIMIENTO_SQL, _armar_filtros_interacciones
 
 router = APIRouter(
     prefix="/dashboard",
@@ -69,3 +72,95 @@ def interacciones_por_fecha():
                ORDER BY 1"""
         )
     }
+
+
+@router.get("/sentimiento-distribucion")
+def sentimiento_distribucion():
+    """Distribucion de interacciones en los tres buckets de sentimiento."""
+    conteos = db.fetch_one(
+        """SELECT
+             count(*) FILTER (WHERE sentimiento > 0.15) AS positivo,
+             count(*) FILTER (
+                 WHERE sentimiento IS NULL OR sentimiento BETWEEN -0.15 AND 0.15
+             ) AS neutral,
+             count(*) FILTER (WHERE sentimiento < -0.15) AS negativo
+           FROM interacciones"""
+    )
+    return {
+        "datos": [
+            {"categoria": categoria, "total": conteos[categoria] or 0}
+            for categoria in ("positivo", "neutral", "negativo")
+        ]
+    }
+
+
+@router.get("/interacciones-por-tema")
+def interacciones_por_tema():
+    """Top 10 temas por cantidad de interacciones."""
+    return {
+        "datos": db.fetch_all(
+            """SELECT tema, count(*) AS total
+               FROM interacciones
+               WHERE tema IS NOT NULL AND tema <> ''
+               GROUP BY tema
+               ORDER BY total DESC
+               LIMIT %s""",
+            (10,),
+        )
+    }
+
+
+@router.get("/usuarios-por-edad")
+def usuarios_por_edad():
+    """Cantidad de usuarios por rango de edad, incluidos los no especificados."""
+    return {
+        "datos": db.fetch_all(
+            """SELECT COALESCE(rango_edad, '(sin dato)') AS rango_edad,
+                      count(*) AS total
+               FROM usuarios
+               GROUP BY COALESCE(rango_edad, '(sin dato)')
+               ORDER BY total DESC"""
+        )
+    }
+
+
+@router.get("/explorar")
+def explorar(
+    agrupar_por: str,
+    dispositivo: str = Query(None),
+    sentimiento: str = Query(None),
+    tema: str = Query(None),
+    desde: date = Query(None),
+    hasta: date = Query(None),
+):
+    """Explora interacciones por una categoria permitida y filtros opcionales."""
+    expresiones = {
+        "tema": "i.tema",
+        "canal": "i.canal",
+        "tipo": "i.tipo",
+        "idioma": "i.idioma",
+        "dispositivo": "d.nombre",
+        "sentimiento": _SENTIMIENTO_SQL,
+    }
+    expresion = expresiones.get(agrupar_por)
+    if expresion is None:
+        permitidas = ", ".join(expresiones)
+        raise HTTPException(
+            status_code=400,
+            detail="agrupar_por debe ser uno de: " + permitidas,
+        )
+
+    where_sql, params = _armar_filtros_interacciones(
+        dispositivo, sentimiento, tema, desde, hasta
+    )
+    datos = db.fetch_all(
+        """SELECT """ + expresion + """ AS categoria, count(*) AS total
+           FROM interacciones i
+           LEFT JOIN dispositivos d ON d.id_dispositivo = i.id_dispositivo"""
+        + where_sql
+        + " GROUP BY categoria HAVING "
+        + expresion
+        + " IS NOT NULL ORDER BY total DESC",
+        params,
+    )
+    return {"agrupar_por": agrupar_por, "datos": datos}
