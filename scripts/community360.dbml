@@ -1,15 +1,63 @@
-// COMMUNITY 360 - Modelo de datos (SQL + JSONB) para YugabyteDB (YSQL / PostgreSQL)
-// Modelo normalizado: ubicación y dispositivo en tablas aparte.
+// COMMUNITY 360 - Modelo de datos NORMALIZADO (3NF) para YugabyteDB (YSQL / PostgreSQL)
+// Los valores de texto que se repiten viven en TABLAS DE CATALOGO enlazadas por ID.
+// La ubicacion y el dispositivo tambien estan en tablas aparte.
 // Importar en drawDB o dbdiagram.io: Import -> DBML
 
+// ---------- Catalogos (1 fila por valor distinto) ----------
+Table intereses {
+  id int [pk, increment]
+  nombre varchar [unique, not null]
+}
+Table plataformas {
+  id int [pk, increment]
+  nombre varchar [unique, not null]
+}
+Table especies {
+  id int [pk, increment]
+  nombre varchar [unique, not null]
+}
+Table rangos_edad {
+  id int [pk, increment]
+  nombre varchar [unique, not null]
+}
+Table estatus_usuario {
+  id int [pk, increment]
+  nombre varchar [unique, not null, note: 'activo | en_riesgo | inactivo']
+}
+Table canales {
+  id int [pk, increment]
+  nombre varchar [unique, not null]
+}
+Table tipos_interaccion {
+  id int [pk, increment]
+  nombre varchar [unique, not null, note: 'mensaje | comentario | reaccion | respuesta_encuesta | rsvp_evento']
+}
+Table temas {
+  id int [pk, increment]
+  nombre varchar [unique, not null]
+}
+Table idiomas {
+  id int [pk, increment]
+  nombre varchar [unique, not null]
+}
+Table paises {
+  id int [pk, increment]
+  nombre varchar [unique, not null]
+}
+Table dispositivos {
+  id_dispositivo int [pk, increment]
+  nombre varchar [unique, not null]
+}
+
+// ---------- Padron de usuarios (sin ubicacion; textos por FK) ----------
 Table usuarios {
   id_usuario varchar [pk]
   alias varchar [not null]
   fecha_ingreso date
-  rango_edad varchar
-  especie_fursona varchar
-  interes_principal varchar
-  plataforma_principal varchar
+  id_rango_edad int [ref: > rangos_edad.id]
+  id_especie int [ref: > especies.id]
+  id_interes int [ref: > intereses.id]
+  id_plataforma int [ref: > plataformas.id]
   es_artista boolean
   mensajes_30d int
   reacciones_30d int
@@ -17,13 +65,13 @@ Table usuarios {
   comisiones_compradas int
   sentimiento_promedio numeric
   ultima_actividad date
-  estatus varchar [note: 'activo | en_riesgo | inactivo']
+  id_estatus int [ref: > estatus_usuario.id]
   consentimiento_datos boolean
 }
 
 Table ubicacion_usuario {
   id_usuario varchar [pk, ref: - usuarios.id_usuario]
-  pais varchar
+  id_pais int [ref: > paises.id]
   estado varchar
   ciudad varchar
   latitud numeric
@@ -32,21 +80,17 @@ Table ubicacion_usuario {
   Note: 'Solo existe para usuarios con consentimiento'
 }
 
-Table dispositivos {
-  id_dispositivo serial [pk]
-  nombre varchar [unique, not null]
-}
-
+// ---------- Interacciones (textos por FK; ubicacion aparte) ----------
 Table interacciones {
   id_interaccion varchar [pk]
   id_usuario varchar [ref: > usuarios.id_usuario]
   fecha_hora timestamptz
-  canal varchar
-  tipo varchar [note: 'mensaje | comentario | reaccion | respuesta_encuesta | rsvp_evento']
+  id_canal int [ref: > canales.id]
+  id_tipo int [ref: > tipos_interaccion.id]
   texto text
-  tema varchar
+  id_tema int [ref: > temas.id]
   sentimiento numeric
-  idioma varchar
+  id_idioma int [ref: > idiomas.id]
   id_dispositivo int [ref: > dispositivos.id_dispositivo]
   longitud_texto int
   reacciones_recibidas int
@@ -56,14 +100,15 @@ Table interacciones {
 
 Table ubicacion_interaccion {
   id_interaccion varchar [pk, ref: - interacciones.id_interaccion]
-  pais varchar
+  id_pais int [ref: > paises.id]
   estado varchar
   ciudad varchar
   Note: 'Solo para interacciones de usuarios con consentimiento'
 }
 
+// ---------- Calidad de datos y seguridad ----------
 Table cuarentena_interacciones {
-  id_cuarentena serial [pk]
+  id_cuarentena int [pk, increment]
   id_interaccion varchar
   id_usuario varchar
   motivo varchar
@@ -72,7 +117,7 @@ Table cuarentena_interacciones {
 }
 
 Table bitacora_carga {
-  id_bitacora serial [pk]
+  id_bitacora int [pk, increment]
   archivo varchar
   registros_recibidos int
   registros_aceptados int
@@ -83,7 +128,7 @@ Table bitacora_carga {
 }
 
 Table usuarios_sistema {
-  id serial [pk]
+  id int [pk, increment]
   usuario varchar [unique, not null]
   password_hash varchar [not null]
   rol varchar

@@ -12,12 +12,21 @@ Proyecto U3 Community 360/
 │   └── limpios/       salida del ETL (depurados, cuarentena y bitácora)
 ├── scripts/
 │   ├── etl.py         script ETL de la Fase 2 (8 etapas)
-│   ├── schema.sql     esquema de la base (5 tablas, con JSONB)
+│   ├── schema.sql     esquema normalizado 3NF (catálogos + FK, con JSONB)
 │   ├── community360.dbml   modelo para drawDB / dbdiagram.io
 │   └── requirements.txt
+├── backend/           API REST (FastAPI): login JWT, datos, dashboard, WebSocket
+├── frontend/          Dashboard React (Vite + Tailwind + Recharts)
 ├── .env.example       plantilla de conexión (cópiala a .env)
 └── .gitignore
 ```
+
+## Modelo de datos (normalizado, 3NF)
+
+Los valores de texto que se repiten (interés, plataforma, especie, rango de edad,
+estatus, canal, tipo, tema, idioma, país) viven en **tablas de catálogo** enlazadas
+por ID; la ubicación y el dispositivo también están en tablas aparte. El tablero y la
+API leen esos nombres con `JOIN`. Ver `community360.dbml` para el diagrama completo.
 
 ## Fase 2 — Ejecutar el ETL
 
