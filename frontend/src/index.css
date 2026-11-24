@@ -38,6 +38,49 @@ button, input { font: inherit; }
   box-shadow: 0 1px 0 rgba(148, 163, 184, .025);
 }
 .dashboard-header-inner { min-height: 76px; }
+.dashboard-layout {
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr);
+  max-width: 1680px;
+  min-height: calc(100vh - 76px);
+  margin: 0 auto;
+}
+.dashboard-sidebar {
+  position: sticky;
+  top: 76px;
+  display: flex;
+  height: calc(100vh - 76px);
+  flex-direction: column;
+  align-self: start;
+  padding: 28px 16px 20px;
+  border-right: 1px solid var(--border-soft);
+  background: rgba(8, 13, 24, .34);
+}
+.sidebar-label { margin: 0 0 12px 12px; color: #64748b; font-size: .7rem; font-weight: 700; letter-spacing: .09em; }
+.section-nav { display: grid; gap: 6px; }
+.section-nav-item {
+  display: flex;
+  min-height: 46px;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  padding: 0 12px;
+  color: #9aaac0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: color 280ms var(--ease-ui), background-color 280ms var(--ease-ui), border-color 280ms var(--ease-ui), transform 280ms var(--ease-ui);
+}
+.section-nav-item:hover { color: #e2e8f0; background: rgba(30, 41, 59, .56); }
+.section-nav-item:active { transform: translateY(1px); }
+.section-nav-item:focus-visible { outline: 2px solid #93c5fd; outline-offset: 2px; }
+.section-nav-active,
+.section-nav-active:hover { border-color: rgba(59, 130, 246, .26); color: #bfdbfe; background: linear-gradient(100deg, rgba(37, 99, 235, .22), rgba(30, 64, 175, .12)); }
+.sidebar-status { display: flex; align-items: center; gap: 9px; margin-top: auto; border-top: 1px solid var(--border-soft); padding: 18px 10px 4px; color: #718198; font-size: .72rem; }
+.dashboard-content { min-width: 0; width: 100%; padding-bottom: 56px; }
+.section-panel { min-width: 0; animation: section-enter 380ms var(--ease-ui) both; }
+.section-panel .reveal-card { animation: none; }
 .brand-mark {
   background: linear-gradient(145deg, rgba(59, 130, 246, .28), rgba(30, 64, 175, .12));
   box-shadow: inset 0 1px 0 rgba(191, 219, 254, .14), 0 8px 24px rgba(30, 64, 175, .12);
@@ -155,10 +198,7 @@ a:focus-visible { outline: 2px solid #93c5fd; outline-offset: 3px; }
 .live-indicator { animation: live-pulse 2.2s var(--ease-ui) infinite; }
 .live-count { animation: count-bump 360ms var(--ease-ui) both; }
 
-@keyframes surface-in {
-  from { opacity: .55; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
-}
+@keyframes section-enter { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes reveal-up { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes splash-arrive { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes logo-breathe { from { transform: scale(.97); opacity: .82; } to { transform: scale(1.035); opacity: 1; } }
@@ -166,7 +206,27 @@ a:focus-visible { outline: 2px solid #93c5fd; outline-offset: 3px; }
 @keyframes shimmer { from { background-position: 100% 0; } to { background-position: -120% 0; } }
 @keyframes live-pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .66; transform: scale(.86); } }
 @keyframes count-bump { 0% { opacity: .78; transform: scale(.94); } 100% { opacity: 1; transform: scale(1); } }
-.dashboard-content { animation: surface-in 360ms var(--ease-ui) both; }
+@media (max-width: 767px) {
+  .dashboard-layout { display: block; min-height: auto; }
+  .dashboard-sidebar {
+    position: sticky;
+    z-index: 8;
+    top: 68px;
+    display: block;
+    width: 100%;
+    height: auto;
+    padding: 9px 12px;
+    border-right: 0;
+    border-bottom: 1px solid var(--border-soft);
+    background: rgba(8, 13, 24, .94);
+    backdrop-filter: blur(18px);
+  }
+  .sidebar-label, .sidebar-status { display: none; }
+  .section-nav { display: flex; gap: 6px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+  .section-nav::-webkit-scrollbar { display: none; }
+  .section-nav-item { min-height: 42px; flex: 0 0 auto; gap: 8px; padding: 0 12px; white-space: nowrap; }
+  .dashboard-content { padding: 22px 16px 40px; }
+}
 
 @media (max-width: 640px) {
   .dashboard-header-inner { min-height: 68px; padding-top: 10px; padding-bottom: 10px; }
@@ -201,4 +261,5 @@ a:focus-visible { outline: 2px solid #93c5fd; outline-offset: 3px; }
   .skeleton-chart span,
   .live-indicator,
   .live-count { animation: none !important; }
+  .section-panel { animation: none !important; opacity: 1; transform: none; }
 }
