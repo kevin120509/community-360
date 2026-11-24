@@ -43,3 +43,24 @@ def connection():
         yield conn
     finally:
         conn.close()
+
+
+def fetch_all(sql: str, params=()):
+    """Ejecuta una consulta y devuelve una lista de diccionarios (columna -> valor)."""
+    with connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(sql, params)
+            columnas = [c[0] for c in cur.description]
+            return [dict(zip(columnas, fila)) for fila in cur.fetchall()]
+
+
+def fetch_one(sql: str, params=()):
+    """Ejecuta una consulta y devuelve un solo diccionario (o None)."""
+    with connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(sql, params)
+            fila = cur.fetchone()
+            if fila is None:
+                return None
+            columnas = [c[0] for c in cur.description]
+            return dict(zip(columnas, fila))

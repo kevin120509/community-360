@@ -6,7 +6,7 @@ from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from . import security
-from .routers import auth
+from .routers import auth, dashboard, datos
 
 app = FastAPI(
     title="COMMUNITY 360 API",
@@ -27,6 +27,8 @@ app.add_middleware(
 )
 
 app.include_router(auth.router)
+app.include_router(datos.router)
+app.include_router(dashboard.router)
 
 
 @app.get("/health", tags=["Sistema"])
