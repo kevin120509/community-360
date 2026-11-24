@@ -10,6 +10,10 @@ export type Kpis = {
   sentimiento_promedio: number
 }
 
+export type SentimientoRow = { categoria: 'positivo' | 'neutral' | 'negativo'; total: number }
+export type TemaRow = { tema: string; total: number }
+export type EdadRow = { rango_edad: string; total: number }
+
 export type Interaction = {
   id_interaccion: number
   id_usuario: number
