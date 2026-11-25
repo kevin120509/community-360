@@ -1,34 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
 import { Activity, ArrowUpRight, BarChart3, Home, LockKeyhole, LogOut, MessageSquareText, Radio, SlidersHorizontal, Users, Wifi, WifiOff } from 'lucide-react'
-import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { API_URL, apiFetch, type EdadRow, type ExploreGroupBy, type ExploreRow, type Interaction, type Kpis, type SentimientoRow, type TemaRow, WS_URL } from './lib/api'
+import { API_URL, apiFetch, type EdadRow, type Interaction, type Kpis, type SentimientoRow, type TemaRow, WS_URL } from './lib/api'
+import { Badge, Button, Card, ChartSkeleton, QuickQuestionRow, type DashboardPayload, type DeviceOption } from './shared'
+
+// Secciones con gráficas (recharts): se cargan en diferido para que el login y el
+// Resumen no incluyan recharts en el bundle inicial.
+const ChartsPanel = lazy(() => import('./sections/ChartsPanel'))
+const ExploreSection = lazy(() => import('./sections/ExploreSection'))
 
 const TOKEN_KEY = 'community360_access_token'
-
-type ButtonProps = { children: ReactNode; onClick?: () => void; type?: 'button' | 'submit'; variant?: 'primary' | 'ghost'; disabled?: boolean; ariaLabel?: string }
-function Button({ children, onClick, type = 'button', variant = 'primary', disabled, ariaLabel }: ButtonProps) {
-  return <button type={type} onClick={onClick} disabled={disabled} aria-label={ariaLabel} className={`ui-button inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-300 disabled:cursor-not-allowed disabled:opacity-50 ${variant === 'primary' ? 'bg-blue-600 text-white hover:bg-blue-500' : 'border border-slate-700 bg-slate-900/70 text-slate-200 hover:border-slate-500 hover:bg-slate-800'}`}>
-    {children}
-  </button>
-}
-
-function Card({ children, className = '', style }: { children: ReactNode; className?: string; style?: CSSProperties }) {
-  return <section style={style} className={`dashboard-card rounded-2xl border border-slate-800/80 bg-[#0c1422] ${className}`}>{children}</section>
-}
-
-function Badge({ children, tone = 'blue' }: { children: ReactNode; tone?: 'blue' | 'amber' | 'slate' }) {
-  const tones = { blue: 'border-blue-500/25 bg-blue-500/10 text-blue-300', amber: 'border-amber-500/25 bg-amber-500/10 text-amber-300', slate: 'border-slate-700 bg-slate-800/70 text-slate-400' }
-  return <span className={`inline-flex items-center rounded-md border px-2 py-1 text-xs font-medium ${tones[tone]}`}>{children}</span>
-}
-
-function QuickQuestionRow({ label, items }: { label: string; items: { text: string; active: boolean; onClick: () => void }[] }) {
-  return <div className="quick-questions" aria-label={label}>
-    <span className="quick-questions-label">{label}</span>
-    <div className="quick-questions-chips">
-      {items.map(item => <button key={item.text} type="button" className={`quick-question-chip${item.active ? ' is-active' : ''}`} aria-pressed={item.active} onClick={item.onClick}>{item.text}</button>)}
-    </div>
-  </div>
-}
 
 function Login({ onLogin }: { onLogin: (token: string) => void }) {
   const [usuario, setUsuario] = useState('')
@@ -85,17 +65,6 @@ function Login({ onLogin }: { onLogin: (token: string) => void }) {
   </main>
 }
 
-type DashboardPayload = {
-  kpis: Kpis
-  devices: { nombre: string; total: number }[]
-  countries: { pais: string; total: number }[]
-  dates: { fecha: string; total: number }[]
-  interactions: Interaction[]
-  sentiment: SentimientoRow[]
-  topics: TemaRow[]
-  ages: EdadRow[]
-}
-
 function useReducedMotion() {
   const [reduced, setReduced] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches)
   useEffect(() => {
@@ -139,7 +108,6 @@ function Metric({ title, value, detail, icon, accent = 'blue', loading = false, 
   </Card>
 }
 
-type DeviceOption = { id_dispositivo: string | number; nombre: string }
 type UserProfile = { id_usuario: string; alias: string; rango_edad: string; interes_principal: string; plataforma_principal: string; es_artista: boolean; estatus: string; consentimiento_datos: boolean; pais: string }
 
 function InteractionsSection({ token, format }: { token: string; format: Intl.NumberFormat }) {
@@ -242,7 +210,7 @@ function InteractionsSection({ token, format }: { token: string; format: Intl.Nu
     const headers = ['id_interaccion', 'id_usuario', 'fecha_hora', 'canal', 'tipo', 'tema', 'sentimiento', 'idioma', 'dispositivo', 'reacciones_recibidas']
     const escape = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`
     const csv = [headers.join(','), ...rows.map(row => [row.id_interaccion, row.id_usuario, row.fecha_hora, row.canal, row.tipo, row.tema, row.sentimiento, row.idioma, row.dispositivo, row.reacciones_recibidas].map(escape).join(','))].join('\r\n')
-    const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' })
+    const blob = new Blob([`﻿${csv}`], { type: 'text/csv;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
@@ -295,141 +263,6 @@ function InteractionsSection({ token, format }: { token: string; format: Intl.Nu
       </section>
     </div>}
   </>
-}
-
-function ExploreSection({ token, reducedMotion }: { token: string; reducedMotion: boolean }) {
-  const [devices, setDevices] = useState<DeviceOption[]>([])
-  const [rows, setRows] = useState<ExploreRow[]>([])
-  const [groupBy, setGroupBy] = useState<ExploreGroupBy>('tema')
-  const [device, setDevice] = useState('')
-  const [sentiment, setSentiment] = useState('')
-  const [topic, setTopic] = useState('')
-  const [debouncedTopic, setDebouncedTopic] = useState('')
-  const [from, setFrom] = useState('')
-  const [to, setTo] = useState('')
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
-
-  useEffect(() => {
-    let active = true
-    apiFetch<{ datos: DeviceOption[] }>('/datos/dispositivos', token)
-      .then(result => { if (active) setDevices(result.datos) })
-      .catch(reason => { if (active) setError(reason instanceof Error ? reason.message : 'No se pudieron cargar los dispositivos.') })
-    return () => { active = false }
-  }, [token])
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => setDebouncedTopic(topic.trim()), 400)
-    return () => window.clearTimeout(timer)
-  }, [topic])
-
-  useEffect(() => {
-    let active = true
-    const params = new URLSearchParams({ agrupar_por: groupBy })
-    if (device) params.set('dispositivo', device)
-    if (sentiment) params.set('sentimiento', sentiment)
-    if (debouncedTopic) params.set('tema', debouncedTopic)
-    if (from) params.set('desde', from)
-    if (to) params.set('hasta', to)
-    setLoading(true)
-    setRows([])
-    setError('')
-    apiFetch<{ agrupar_por: ExploreGroupBy; datos: ExploreRow[] }>(`/dashboard/explorar?${params.toString()}`, token)
-      .then(result => { if (active) setRows(result.datos) })
-      .catch(reason => { if (active) { setRows([]); setError(reason instanceof Error ? reason.message : 'No se pudieron cargar los datos de exploración.') } })
-      .finally(() => { if (active) setLoading(false) })
-    return () => { active = false }
-  }, [token, groupBy, device, sentiment, debouncedTopic, from, to])
-
-  function clearFilters() {
-    setDevice('')
-    setSentiment('')
-    setTopic('')
-    setDebouncedTopic('')
-    setFrom('')
-    setTo('')
-  }
-
-  function exportCsv() {
-    if (!rows.length) return
-    const escape = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`
-    const csv = [['categoria', 'total'].join(','), ...rows.map(row => [row.categoria, row.total].map(escape).join(','))].join('\r\n')
-    const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = 'explorar.csv'
-    document.body.appendChild(link)
-    link.click()
-    link.remove()
-    URL.revokeObjectURL(url)
-  }
-
-  const inputClass = 'interaction-filter-control'
-  function applyQuickQuestion(nextGroupBy: ExploreGroupBy, nextSentiment = '') {
-    setGroupBy(nextGroupBy)
-    setDevice('')
-    setSentiment(nextSentiment)
-    setTopic('')
-    setDebouncedTopic('')
-    setFrom('')
-    setTo('')
-  }
-
-  function isQuickQuestionActive(expectedGroupBy: ExploreGroupBy, expectedSentiment = '') {
-    return groupBy === expectedGroupBy && sentiment === expectedSentiment && !device && !topic && !from && !to
-  }
-
-  return <div className="explore-section space-y-4">
-    <Card className="data-table-card overflow-hidden">
-      <div className="interaction-card-heading flex items-center justify-between gap-3 px-5 py-4 sm:px-6">
-        <div><h2 className="text-sm font-semibold text-slate-100">Explorar datos</h2><p className="mt-1 text-xs text-slate-500">Configura la agrupación y los filtros de tu consulta</p></div>
-        <Badge>{loading ? 'Cargando' : `${rows.length} categorías`}</Badge>
-      </div>
-      <QuickQuestionRow label="Preguntas rápidas:" items={[
-        { text: '¿Por qué canal hablan más?', active: isQuickQuestionActive('canal'), onClick: () => applyQuickQuestion('canal') },
-        { text: '¿De qué se quejan?', active: isQuickQuestionActive('tema', 'negativo'), onClick: () => applyQuickQuestion('tema', 'negativo') },
-        { text: '¿Qué temas gustan?', active: isQuickQuestionActive('tema', 'positivo'), onClick: () => applyQuickQuestion('tema', 'positivo') },
-        { text: '¿Qué tipos de interacción hay?', active: isQuickQuestionActive('tipo'), onClick: () => applyQuickQuestion('tipo') },
-        { text: '¿Desde qué dispositivo?', active: isQuickQuestionActive('dispositivo'), onClick: () => applyQuickQuestion('dispositivo') },
-      ]} />
-      <div className="interaction-filters explore-filters" aria-label="Filtros de exploración">
-        <label>Agrupar por<select className={inputClass} value={groupBy} onChange={event => setGroupBy(event.target.value as ExploreGroupBy)}><option value="tema">Tema</option><option value="canal">Canal</option><option value="tipo">Tipo</option><option value="idioma">Idioma</option><option value="dispositivo">Dispositivo</option><option value="sentimiento">Sentimiento</option></select></label>
-        <label>Dispositivo<select className={inputClass} value={device} onChange={event => setDevice(event.target.value)}><option value="">Todos</option>{devices.map(item => <option key={item.id_dispositivo} value={item.nombre}>{item.nombre}</option>)}</select></label>
-        <label>Sentimiento<select className={inputClass} value={sentiment} onChange={event => setSentiment(event.target.value)}><option value="">Todos</option><option value="positivo">Positivo</option><option value="neutral">Neutral</option><option value="negativo">Negativo</option></select></label>
-        <label className="interaction-topic-filter">Tema<input className={inputClass} type="search" value={topic} onChange={event => setTopic(event.target.value)} placeholder="Buscar tema…" /></label>
-        <label>Desde<input className={inputClass} type="date" value={from} onChange={event => setFrom(event.target.value)} /></label>
-        <label>Hasta<input className={inputClass} type="date" value={to} onChange={event => setTo(event.target.value)} /></label>
-        <div className="interaction-filter-actions"><Button variant="ghost" onClick={clearFilters}>Limpiar</Button><Button onClick={exportCsv} disabled={!rows.length || loading}>Exportar CSV</Button></div>
-      </div>
-    </Card>
-    {error && <div role="alert" className="rounded-lg border border-red-500/30 bg-red-950/30 px-4 py-3 text-sm text-red-200">{error}</div>}
-    <div className="explore-results grid min-w-0 gap-4 lg:grid-cols-2">
-      <Card className="chart-card min-w-0 p-5 sm:p-6">
-        <ChartHeading title={`Total por ${groupBy}`} hint="Resultados de la consulta actual" />
-        {loading ? <div role="status" className="grid h-64 place-items-center text-sm text-slate-500">Cargando datos…</div> : rows.length ? <div className="h-64 min-w-0"><ResponsiveContainer width="100%" height="100%"><BarChart data={rows} layout="vertical" barCategoryGap="22%" margin={{ top: 0, right: 30, left: 0, bottom: 0 }}><defs><linearGradient id="exploreBarGradient" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#3B82F6" /><stop offset="100%" stopColor="#1E40AF" /></linearGradient><linearGradient id="exploreBarHighlight" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#60A5FA" /><stop offset="100%" stopColor="#2563EB" /></linearGradient></defs><CartesianGrid stroke="#1e293b" horizontal={false} /><XAxis type="number" allowDecimals={false} tick={{ fill: '#64748b', fontSize: 11 }} axisLine={false} tickLine={false} /><YAxis type="category" dataKey="categoria" width={112} tickFormatter={(value: string) => value.length > 18 ? value.slice(0, 17) + '…' : value} tick={{ fill: '#94a3b8', fontSize: 11 }} axisLine={false} tickLine={false} /><Tooltip cursor={{ fill: 'rgba(96,165,250,0.45)' }} contentStyle={{ background: '#101a2a', border: '1px solid #263449', borderRadius: 8, color: '#ffffff' }} labelStyle={{ color: '#ffffff', fontWeight: 600 }} itemStyle={{ color: '#ffffff' }} /><Bar dataKey="total" name="Total" fill="url(#exploreBarGradient)" activeBar={{ fill: 'url(#exploreBarHighlight)' }} isAnimationActive={!reducedMotion} animationDuration={900} animationEasing="ease-out" radius={[0, 6, 6, 0]}><LabelList dataKey="total" position="right" fill="#dbeafe" fontSize={11} /></Bar></BarChart></ResponsiveContainer></div> : <div className="grid h-64 place-items-center text-sm text-slate-500">Sin resultados</div>}
-      </Card>
-      <Card className="data-table-card min-w-0 overflow-hidden">
-        <div className="interaction-card-heading px-5 py-4 sm:px-6"><h2 className="text-sm font-semibold text-slate-100">Detalle</h2><p className="mt-1 text-xs text-slate-500">Categoría y total</p></div>
-        <div className="explore-table-scroll">
-          <table className="w-full border-collapse text-left text-sm"><thead className="border-y border-slate-800 bg-slate-900/40 text-xs text-slate-500"><tr><th className="px-4 py-3 font-medium sm:px-5">Categoría</th><th className="w-24 px-4 py-3 text-right font-medium sm:px-5">Total</th></tr></thead><tbody className="divide-y divide-slate-800/70">{rows.map((row, index) => <tr key={`${row.categoria}-${index}`}><td className="break-words px-4 py-3 text-slate-300 sm:px-5">{row.categoria}</td><td className="px-4 py-3 text-right font-code text-xs text-blue-200 sm:px-5">{row.total}</td></tr>)}</tbody></table>
-          {loading && <div role="status" className="px-5 py-5 text-center text-sm text-slate-500">Cargando datos…</div>}
-          {!loading && !error && !rows.length && <div className="px-5 py-10 text-center text-sm text-slate-400">Sin resultados</div>}
-        </div>
-      </Card>
-    </div>
-  </div>
-}
-
-function ChartSkeleton({ title, hint, order, reducedMotion }: { title: string; hint: string; order: number; reducedMotion: boolean }) {
-  return <Card style={{ '--stagger-index': order } as CSSProperties} className={`chart-card p-5 sm:p-6 ${reducedMotion ? '' : 'skeleton-card'}`}>
-    <ChartHeading title={title} hint={hint} />
-    <div className="skeleton-chart" aria-hidden="true"><span /><span /><span /><span /><span /></div>
-  </Card>
-}
-
-function ChartHeading({ title, hint }: { title: string; hint: string }) {
-  return <div className="mb-5 flex items-center justify-between gap-3"><div><h2 className="text-sm font-semibold text-slate-100">{title}</h2><p className="mt-1 text-xs text-slate-500">{hint}</p></div><BarChart3 size={17} className="text-slate-500" /></div>
 }
 
 function Dashboard({ token, onLogout }: { token: string; onLogout: () => void }) {
@@ -512,6 +345,14 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
     { id: 'interacciones' as const, label: 'Interacciones', icon: MessageSquareText },
     { id: 'explorar' as const, label: 'Explorar', icon: SlidersHorizontal },
   ]
+  const chartSkeletons = <>
+    <ChartSkeleton title="Interacciones por dispositivo" hint="Distribución por dispositivo" order={6} reducedMotion={reducedMotion} />
+    <ChartSkeleton title="Usuarios por país" hint="Los diez países con más usuarios" order={7} reducedMotion={reducedMotion} />
+    <ChartSkeleton title="Interacciones por fecha" hint="Actividad diaria registrada" order={8} reducedMotion={reducedMotion} />
+    <ChartSkeleton title="Distribución de sentimiento" hint="Interacciones por categoría" order={9} reducedMotion={reducedMotion} />
+    <ChartSkeleton title="Interacciones por tema (top 10)" hint="Temas con más interacciones" order={10} reducedMotion={reducedMotion} />
+    <ChartSkeleton title="Usuarios por rango de edad" hint="Distribución de usuarios registrados" order={11} reducedMotion={reducedMotion} />
+  </>
   return <>
     {!error && splashMounted && <div className={`dashboard-splash ${splashExiting ? 'dashboard-splash-exit' : ''}`} role="status" aria-live="polite">
       <div className="splash-brand"><div className="splash-logo"><Activity size={30} /></div><p>COMMUNITY <span>360</span></p></div>
@@ -558,40 +399,19 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
       </div>
       </>}
       {(activeSection === 'graficas' || activeSection === 'tiempo-real') && <div className="chart-grid mt-7 grid gap-4 lg:grid-cols-2">
-        {activeSection === 'graficas' && (!data && !error ? <>
-          <ChartSkeleton title="Interacciones por dispositivo" hint="Distribución por dispositivo" order={6} reducedMotion={reducedMotion} />
-          <ChartSkeleton title="Usuarios por país" hint="Los diez países con más usuarios" order={7} reducedMotion={reducedMotion} />
-          <ChartSkeleton title="Interacciones por fecha" hint="Actividad diaria registrada" order={8} reducedMotion={reducedMotion} />
-          <ChartSkeleton title="Distribución de sentimiento" hint="Interacciones por categoría" order={9} reducedMotion={reducedMotion} />
-          <ChartSkeleton title="Interacciones por tema (top 10)" hint="Temas con más interacciones" order={10} reducedMotion={reducedMotion} />
-          <ChartSkeleton title="Usuarios por rango de edad" hint="Distribución de usuarios registrados" order={11} reducedMotion={reducedMotion} />
-        </> : <>
-          <Card style={{ '--stagger-index': 6 } as CSSProperties} className="chart-card reveal-card p-5 sm:p-6"><ChartHeading title="Interacciones por dispositivo" hint="Distribución por dispositivo" />{data && data.devices.length ? <div className="h-64"><ResponsiveContainer width="100%" height="100%"><BarChart data={data.devices} barCategoryGap="22%" margin={{ top: 16, right: 12, left: -18, bottom: 0 }}><defs><linearGradient id="deviceBarGradient" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#3B82F6" /><stop offset="100%" stopColor="#1E40AF" /></linearGradient><linearGradient id="deviceBarHighlight" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#60A5FA" /><stop offset="100%" stopColor="#2563EB" /></linearGradient></defs><CartesianGrid stroke="#1e293b" vertical={false} /><XAxis dataKey="nombre" tick={{ fill: '#94a3b8', fontSize: 11 }} axisLine={false} tickLine={false} tickMargin={8} /><YAxis allowDecimals={false} tick={{ fill: '#64748b', fontSize: 11 }} axisLine={false} tickLine={false} /><Tooltip cursor={{ fill: 'rgba(96,165,250,0.45)' }} contentStyle={{ background: '#101a2a', border: '1px solid #263449', borderRadius: 8, color: '#ffffff' }} labelStyle={{ color: '#ffffff', fontWeight: 600 }} itemStyle={{ color: '#ffffff' }} /><Bar dataKey="total" name="Interacciones" isAnimationActive={!reducedMotion} animationDuration={900} animationEasing="ease-out" radius={[6, 6, 0, 0]}>{data.devices.map((device, i) => <Cell key={i} fill={device.total === Math.max(...data.devices.map(item => item.total)) ? 'url(#deviceBarHighlight)' : 'url(#deviceBarGradient)'} />)}<LabelList dataKey="total" position="top" fill="#dbeafe" fontSize={11} /></Bar></BarChart></ResponsiveContainer></div> : <EmptyChart loaded={!!data} />}</Card>
-          <Card style={{ '--stagger-index': 7 } as CSSProperties} className="chart-card reveal-card p-5 sm:p-6"><ChartHeading title="Usuarios por país" hint="Los diez países con más usuarios" />{data && data.countries.length ? <div className="h-64"><ResponsiveContainer width="100%" height="100%"><BarChart data={data.countries} layout="vertical" barCategoryGap="22%" margin={{ top: 0, right: 30, left: 0, bottom: 0 }}><defs><linearGradient id="countryBarGradient" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#3B82F6" /><stop offset="100%" stopColor="#1E40AF" /></linearGradient></defs><CartesianGrid stroke="#1e293b" horizontal={false} /><XAxis type="number" allowDecimals={false} tick={{ fill: '#64748b', fontSize: 11 }} axisLine={false} tickLine={false} /><YAxis type="category" dataKey="pais" width={94} tick={{ fill: '#94a3b8', fontSize: 11 }} axisLine={false} tickLine={false} /><Tooltip cursor={{ fill: 'rgba(96,165,250,0.45)' }} contentStyle={{ background: '#101a2a', border: '1px solid #263449', borderRadius: 8, color: '#ffffff' }} labelStyle={{ color: '#ffffff', fontWeight: 600 }} itemStyle={{ color: '#ffffff' }} /><Bar dataKey="total" name="Usuarios" fill="url(#countryBarGradient)" isAnimationActive={!reducedMotion} animationDuration={900} animationEasing="ease-out" radius={[0, 6, 6, 0]}><LabelList dataKey="total" position="right" fill="#dbeafe" fontSize={11} /></Bar></BarChart></ResponsiveContainer></div> : <EmptyChart loaded={!!data} />}</Card>
-          <Card style={{ '--stagger-index': 8 } as CSSProperties} className="chart-card reveal-card p-5 sm:p-6"><ChartHeading title="Interacciones por fecha" hint="Actividad diaria registrada" />{data && data.dates.length ? <div className="h-64"><ResponsiveContainer width="100%" height="100%"><AreaChart data={data.dates} margin={{ top: 8, right: 2, left: -22, bottom: 0 }}><defs><linearGradient id="dateFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#3B82F6" stopOpacity={0.3} /><stop offset="95%" stopColor="#3B82F6" stopOpacity={0} /></linearGradient></defs><CartesianGrid stroke="#1e293b" vertical={false} /><XAxis dataKey="fecha" tickFormatter={formatChartDate} interval="preserveStartEnd" tick={{ fill: '#94a3b8', fontSize: 9 }} axisLine={false} tickLine={false} tickMargin={8} minTickGap={8} /><YAxis allowDecimals={false} tick={{ fill: '#64748b', fontSize: 11 }} axisLine={false} tickLine={false} /><Tooltip cursor={{ fill: 'rgba(96,165,250,0.45)' }} contentStyle={{ background: '#101a2a', border: '1px solid #263449', borderRadius: 8, color: '#ffffff' }} labelStyle={{ color: '#ffffff', fontWeight: 600 }} itemStyle={{ color: '#ffffff' }} /><Area type="monotone" dataKey="total" name="Interacciones" isAnimationActive={!reducedMotion} animationDuration={900} animationEasing="ease-out" stroke="#3B82F6" strokeWidth={2} fill="url(#dateFill)" /></AreaChart></ResponsiveContainer></div> : <EmptyChart loaded={!!data} />}</Card>
-          <Card style={{ '--stagger-index': 9 } as CSSProperties} className="chart-card reveal-card p-5 sm:p-6"><ChartHeading title="Distribución de sentimiento" hint="Interacciones por categoría" />{data && data.sentiment.length ? <div className="h-64"><ResponsiveContainer width="100%" height="100%"><BarChart data={data.sentiment} barCategoryGap="22%" margin={{ top: 16, right: 12, left: -18, bottom: 0 }}><CartesianGrid stroke="#1e293b" vertical={false} /><XAxis dataKey="categoria" tick={{ fill: '#94a3b8', fontSize: 11 }} axisLine={false} tickLine={false} tickMargin={8} /><YAxis allowDecimals={false} tick={{ fill: '#64748b', fontSize: 11 }} axisLine={false} tickLine={false} /><Tooltip cursor={{ fill: 'rgba(96,165,250,0.45)' }} contentStyle={{ background: '#101a2a', border: '1px solid #263449', borderRadius: 8, color: '#ffffff' }} labelStyle={{ color: '#ffffff', fontWeight: 600 }} itemStyle={{ color: '#ffffff' }} /><Bar dataKey="total" name="Interacciones" isAnimationActive={!reducedMotion} animationDuration={900} animationEasing="ease-out" radius={[6, 6, 0, 0]}>{data.sentiment.map(item => <Cell key={item.categoria} fill={item.categoria === 'positivo' ? '#22C55E' : item.categoria === 'neutral' ? '#64748B' : '#EF4444'} />)}<LabelList dataKey="total" position="top" fill="#dbeafe" fontSize={11} /></Bar></BarChart></ResponsiveContainer></div> : <EmptyChart loaded={!!data} />}</Card>
-          <Card style={{ '--stagger-index': 10 } as CSSProperties} className="chart-card reveal-card p-5 sm:p-6"><ChartHeading title="Interacciones por tema (top 10)" hint="Temas con más interacciones" />{data && data.topics.length ? <div className="h-64"><ResponsiveContainer width="100%" height="100%"><BarChart data={data.topics} layout="vertical" barCategoryGap="22%" margin={{ top: 0, right: 30, left: 0, bottom: 0 }}><defs><linearGradient id="topicBarGradient" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#3B82F6" /><stop offset="100%" stopColor="#1E40AF" /></linearGradient></defs><CartesianGrid stroke="#1e293b" horizontal={false} /><XAxis type="number" allowDecimals={false} tick={{ fill: '#64748b', fontSize: 11 }} axisLine={false} tickLine={false} /><YAxis type="category" dataKey="tema" width={132} tickFormatter={(value: string) => value.length > 18 ? value.slice(0, 17) + '…' : value} tick={{ fill: '#94a3b8', fontSize: 11 }} axisLine={false} tickLine={false} /><Tooltip cursor={{ fill: 'rgba(96,165,250,0.45)' }} contentStyle={{ background: '#101a2a', border: '1px solid #263449', borderRadius: 8, color: '#ffffff' }} labelStyle={{ color: '#ffffff', fontWeight: 600 }} itemStyle={{ color: '#ffffff' }} /><Bar dataKey="total" name="Interacciones" fill="url(#topicBarGradient)" isAnimationActive={!reducedMotion} animationDuration={900} animationEasing="ease-out" radius={[0, 6, 6, 0]}><LabelList dataKey="total" position="right" fill="#dbeafe" fontSize={11} /></Bar></BarChart></ResponsiveContainer></div> : <EmptyChart loaded={!!data} />}</Card>
-          <Card style={{ '--stagger-index': 11 } as CSSProperties} className="chart-card reveal-card p-5 sm:p-6"><ChartHeading title="Usuarios por rango de edad" hint="Distribución de usuarios registrados" />{data && data.ages.length ? <div className="h-64"><ResponsiveContainer width="100%" height="100%"><BarChart data={data.ages} barCategoryGap="22%" margin={{ top: 16, right: 12, left: -18, bottom: 0 }}><defs><linearGradient id="ageBarGradient" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#3B82F6" /><stop offset="100%" stopColor="#1E40AF" /></linearGradient></defs><CartesianGrid stroke="#1e293b" vertical={false} /><XAxis dataKey="rango_edad" tick={{ fill: '#94a3b8', fontSize: 11 }} axisLine={false} tickLine={false} tickMargin={8} /><YAxis allowDecimals={false} tick={{ fill: '#64748b', fontSize: 11 }} axisLine={false} tickLine={false} /><Tooltip cursor={{ fill: 'rgba(96,165,250,0.45)' }} contentStyle={{ background: '#101a2a', border: '1px solid #263449', borderRadius: 8, color: '#ffffff' }} labelStyle={{ color: '#ffffff', fontWeight: 600 }} itemStyle={{ color: '#ffffff' }} /><Bar dataKey="total" name="Usuarios" fill="url(#ageBarGradient)" isAnimationActive={!reducedMotion} animationDuration={900} animationEasing="ease-out" radius={[6, 6, 0, 0]}><LabelList dataKey="total" position="top" fill="#dbeafe" fontSize={11} /></Bar></BarChart></ResponsiveContainer></div> : <EmptyChart loaded={!!data} />}</Card>
-        </>)}
+        {activeSection === 'graficas' && (data
+          ? <Suspense fallback={chartSkeletons}><ChartsPanel data={data} reducedMotion={reducedMotion} /></Suspense>
+          : chartSkeletons)}
         {activeSection === 'tiempo-real' && <Card className="chart-card live-feed-card p-5 sm:p-6 lg:col-span-2"><div className="mb-5 flex items-start justify-between"><div><h2 className="text-sm font-semibold text-slate-100">Indicadores en vivo</h2><p className="mt-1 text-xs text-slate-500">Datos reales de la base, actualizados cada pocos segundos</p></div><Badge tone={connected ? 'blue' : 'amber'}>{connected ? 'Conectado' : 'Reconectando'}</Badge></div><div className="grid grid-cols-2 gap-3 sm:grid-cols-4"><div className="rounded-lg border border-slate-800/80 bg-[#09111e] px-4 py-3"><p className="text-xs text-slate-500">Usuarios</p><p className="mt-1 font-code text-2xl text-white">{kpis ? format.format(kpis.total_usuarios) : '—'}</p></div><div className="rounded-lg border border-slate-800/80 bg-[#09111e] px-4 py-3"><p className="text-xs text-slate-500">Interacciones</p><p className="mt-1 font-code text-2xl text-white">{kpis ? format.format(kpis.total_interacciones) : '—'}</p></div><div className="rounded-lg border border-slate-800/80 bg-[#09111e] px-4 py-3"><p className="text-xs text-slate-500">Consentimiento</p><p className="mt-1 font-code text-2xl text-white">{kpis ? `${kpis.porcentaje_consentimiento}%` : '—'}</p></div><div className="rounded-lg border border-slate-800/80 bg-[#09111e] px-4 py-3"><p className="text-xs text-slate-500">Sentimiento</p><p className="mt-1 font-code text-2xl text-white">{kpis ? kpis.sentimiento_promedio : '—'}</p></div></div><p className="mt-4 flex items-center gap-2 text-xs text-slate-500"><span className={`live-indicator h-2 w-2 rounded-full ${connected ? 'bg-emerald-400' : 'bg-slate-600'}`} />Última actualización: {lastUpdate ? lastUpdate.toLocaleTimeString('es-MX') : '—'}</p></Card>}
       </div>}
       {activeSection === 'interacciones' && <InteractionsSection token={token} format={format} />}
-      {activeSection === 'explorar' && <ExploreSection token={token} reducedMotion={reducedMotion} />}
+      {activeSection === 'explorar' && <Suspense fallback={<div className="grid min-h-[320px] place-items-center text-sm text-slate-500">Cargando…</div>}><ExploreSection token={token} reducedMotion={reducedMotion} /></Suspense>}
       <footer className="mt-8 flex items-center justify-between border-t border-slate-800/70 pt-4 text-xs text-slate-600"><span>COMMUNITY 360</span><span>Datos conectados a la API</span></footer>
       </section>
     </div>
     </div>
     </main>
   </>
-}
-
-function formatChartDate(value: string) {
-  const date = new Date(`${value}T12:00:00`)
-  return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat('es-MX', { day: '2-digit', month: 'short' }).format(date).replace('.', '')
-}
-
-function EmptyChart({ loaded }: { loaded: boolean }) {
-  return <div className="grid h-64 place-items-center text-sm text-slate-500">{loaded ? 'Sin datos disponibles.' : 'Cargando datos…'}</div>
 }
 
 export default function App() {
