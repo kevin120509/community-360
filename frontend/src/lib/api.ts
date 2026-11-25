@@ -50,6 +50,6 @@ export async function apiFetch<T>(path: string, token: string, init?: RequestIni
     window.dispatchEvent(new Event('auth:expired'))
     throw new Error('La sesión expiró. Inicia sesión de nuevo.')
   }
-  if (!response.ok) throw new Error(`No se pudo cargar la información (${response.status}).`)
+  if (!response.ok) throw new Error('No se pudo cargar la información. Inténtalo de nuevo.')
   return response.json() as Promise<T>
 }

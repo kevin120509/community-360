@@ -60,7 +60,7 @@ export default function ExploreSection({ token, reducedMotion }: { token: string
   function exportCsv() {
     if (!rows.length) return
     const escape = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`
-    const csv = [['categoria', 'total'].join(','), ...rows.map(row => [row.categoria, row.total].map(escape).join(','))].join('\r\n')
+    const csv = [['Categoría', 'Total'].join(','), ...rows.map(row => [row.categoria, row.total].map(escape).join(','))].join('\r\n')
     const blob = new Blob([`﻿${csv}`], { type: 'text/csv;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')

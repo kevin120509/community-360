@@ -27,12 +27,12 @@ function Login({ onLogin }: { onLogin: (token: string) => void }) {
         body: JSON.stringify({ usuario, password }),
       })
       if (response.status === 401) throw new Error('Usuario o contraseña incorrectos')
-      if (!response.ok) throw new Error('No se pudo iniciar sesión. Verifica que la API esté disponible.')
+      if (!response.ok) throw new Error('No se pudo iniciar sesión. Revisa tu conexión e inténtalo de nuevo.')
       const data: { access_token: string; token_type: string; rol: string } = await response.json()
       localStorage.setItem(TOKEN_KEY, data.access_token)
       onLogin(data.access_token)
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'No se pudo conectar con el servidor.')
+      setError(reason instanceof Error ? reason.message : 'No se pudo conectar. Inténtalo de nuevo.')
     } finally {
       setLoading(false)
     }
@@ -207,7 +207,7 @@ function InteractionsSection({ token, format }: { token: string; format: Intl.Nu
 
   function exportCsv() {
     if (!rows.length) return
-    const headers = ['id_interaccion', 'id_usuario', 'fecha_hora', 'canal', 'tipo', 'tema', 'sentimiento', 'idioma', 'dispositivo', 'reacciones_recibidas']
+    const headers = ['ID interacción', 'Usuario', 'Fecha y hora', 'Canal', 'Tipo', 'Tema', 'Sentimiento', 'Idioma', 'Dispositivo', 'Reacciones']
     const escape = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`
     const csv = [headers.join(','), ...rows.map(row => [row.id_interaccion, row.id_usuario, row.fecha_hora, row.canal, row.tipo, row.tema, row.sentimiento, row.idioma, row.dispositivo, row.reacciones_recibidas].map(escape).join(','))].join('\r\n')
     const blob = new Blob([`﻿${csv}`], { type: 'text/csv;charset=utf-8' })
@@ -230,8 +230,8 @@ function InteractionsSection({ token, format }: { token: string; format: Intl.Nu
   return <>
     <Card className="data-table-card overflow-hidden">
       <div className="interaction-card-heading flex items-center justify-between gap-3 px-5 py-4 sm:px-6">
-        <div><h2 className="text-sm font-semibold text-slate-100">Últimas interacciones</h2><p className="mt-1 text-xs text-slate-500">Filtra registros y selecciona una fila para ver el perfil</p></div>
-        <Badge>{loading ? 'Cargando' : `${rows.length} registros`}</Badge>
+        <div><h2 className="text-sm font-semibold text-slate-100">Últimas interacciones</h2><p className="mt-1 text-xs text-slate-500">Filtra las interacciones y selecciona una fila para ver el perfil</p></div>
+        <Badge>{loading ? 'Cargando' : `${rows.length} interacciones`}</Badge>
       </div>
       <QuickQuestionRow label="Atajos:" items={[
         { text: 'Todas', active: !device && !sentiment && !topic && !from && !to, onClick: () => applyQuickFilter({}) },
@@ -373,7 +373,7 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
       <nav className="section-nav">
         {sections.map(({ id, label, icon: Icon }) => <button key={id} type="button" onClick={() => setActiveSection(id)} aria-current={activeSection === id ? 'page' : undefined} className={`section-nav-item ${activeSection === id ? 'section-nav-active' : ''}`}><Icon size={18} strokeWidth={1.8} /><span>{label}</span></button>)}
       </nav>
-      <div className="sidebar-status"><span className={`live-indicator h-2 w-2 rounded-full ${connected ? 'bg-emerald-400' : 'bg-slate-600'}`} /><span>{connected ? 'Canal conectado' : 'Reconectando canal'}</span></div>
+      <div className="sidebar-status"><span className={`live-indicator h-2 w-2 rounded-full ${connected ? 'bg-emerald-400' : 'bg-slate-600'}`} /><span>{connected ? 'Conexión activa' : 'Reconectando'}</span></div>
     </aside>
     <div className="dashboard-content px-4 py-7 sm:px-7 sm:py-9 lg:px-10">
       <section key={activeSection} className="section-panel" aria-label={sections.find(section => section.id === activeSection)?.label}>
@@ -388,7 +388,7 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
           <Metric played={metricRef("Consentimiento")} title="Consentimiento" value={null} detail="" icon={<LockKeyhole size={18} />} accent="amber" loading order={3} />
         </> : <>
           <Metric played={metricRef("Usuarios")} title="Usuarios" value={kpis?.total_usuarios ?? null} detail="Usuarios registrados" icon={<Users size={18} />} order={0} reducedMotion={reducedMotion} />
-          <Metric played={metricRef("Interacciones")} title="Interacciones" value={kpis?.total_interacciones ?? null} detail="Registros en la plataforma" icon={<MessageSquareText size={18} />} order={1} reducedMotion={reducedMotion} />
+          <Metric played={metricRef("Interacciones")} title="Interacciones" value={kpis?.total_interacciones ?? null} detail="Interacciones registradas" icon={<MessageSquareText size={18} />} order={1} reducedMotion={reducedMotion} />
           <Metric played={metricRef("Dispositivos")} title="Dispositivos" value={kpis?.total_dispositivos ?? null} detail="Dispositivos registrados" icon={<Radio size={18} />} order={2} reducedMotion={reducedMotion} />
           <Metric played={metricRef("Consentimiento")} title="Consentimiento" value={kpis?.porcentaje_consentimiento ?? null} detail={kpis ? `${format.format(kpis.usuarios_con_consentimiento)} usuarios` : 'Usuarios con consentimiento'} icon={<LockKeyhole size={18} />} accent="amber" order={3} reducedMotion={reducedMotion} />
         </>}
