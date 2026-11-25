@@ -34,11 +34,18 @@ La regla `prefers-reduced-motion` existe, pero no se emuló en navegador durante
 **Resultado:** cobertura sólida. Hay un hook `useReducedMotion()` (`window.matchMedia`) que: salta el splash (no se monta), pone los KPIs en su valor final sin count-up y desactiva los skeletons. El CSS `@media (prefers-reduced-motion: reduce)` usa selector universal (`*`) con `animation-duration/transition-duration: .01ms !important`, más overrides para splash, reveal, live-indicator y section-panel. **NOT TESTED:** no se pudo emular `prefers-reduced-motion` en el navegador con las herramientas actuales (igual que antes). **Recomendación menor (no aplicada):** pasar `isAnimationActive={!reducedMotion}` a las gráficas Recharts como refuerzo; hoy el override CSS universal ya neutraliza sus transiciones. No se encontró defecto reproducible, así que no se cambió nada.
 
 ### P-04 — Revisar tamaño de bundle
-**Estado: ANALIZADO (2026-11-25); implementación pendiente de aprobación.**
+**Estado: IMPLEMENTADO (2026-11-25).** Kevin aprobó el code-split.
 
 El build anterior reportó un bundle JavaScript minificado de 657.89 kB, sobre el umbral de aviso de Vite de 500 kB. Identificar módulos que contribuyen y recomendar opciones de división/carga diferida con costo y riesgo. No implementar ni añadir dependencias sin aprobación.
 
 **Resultado:** `npm run build` PASS (14.4 s). Bundle actual **684.86 kB** (gzip **193.95 kB**) + CSS 55.93 kB; sigue el aviso de >500 kB. Contribuyente dominante: **Recharts + sus dependencias d3** (usado en todas las gráficas); `react-dom` es base necesaria; `lucide-react` se importa con nombres (tree-shaking OK). **No hay code-splitting** (sin `React.lazy`/`import()`), así que login y Resumen cargan también todas las gráficas. **Recomendaciones (no implementadas, sin dependencias nuevas):** (1) la de mayor impacto — cargar en diferido las secciones con gráficas (Gráficas, Explorar) con `React.lazy` + `Suspense` (ya hay skeletons de fallback), sacando Recharts del chunk inicial; (2) `manualChunks` para separar el vendor (react/recharts) y mejorar caché + silenciar el aviso; (3) subir `chunkSizeWarningLimit` (solo cosmético). Gzip 194 kB es aceptable para un panel interno; la mejora es opcional. Requiere tu aprobación.
+
+**Implementación (commit a4… código en `frontend/src`):** se extrajo recharts a `sections/ChartsPanel.tsx` y `sections/ExploreSection.tsx`, y los primitivos UI a `shared.tsx`; `App.tsx` las carga con `React.lazy` + `Suspense`. Resultado: bundle inicial **684.86 kB → 261.97 kB** (gzip 193.95 → 80.36); recharts queda en un chunk aparte (~396 kB) que solo se baja al abrir Gráficas/Explorar; desapareció el aviso de >500 kB. Verificado: `tsc`/`vite` OK y navegador (login, Resumen, Gráficas, Explorar sin errores de consola).
+
+### P-05 — Interfaz más limpia (comentario del profesor)
+**Estado: PRIMERA PASADA HECHA (2026-11-25); abierto a más indicaciones.**
+
+El profesor pidió una interfaz más limpia; ejemplo citado: textos técnicos como "Datos conectados a la API". Primera pasada (solo texto, sin tocar lógica ni layout): footer "Datos conectados a la API" → "Panel de gestión de comunidad"; "Última actualización desde la base de datos" → "en tiempo real"; "Datos reales de la base…" → "Indicadores actualizados en tiempo real"; login "Conexión protegida por autenticación" → "Acceso seguro". **Pendiente:** confirmar con Kevin/profesor si quiere una limpieza visual más profunda (espaciados, jerarquía, qué tarjetas mostrar) o más cambios de texto concretos.
 
 ## Decisiones que requieren a Kevin/profesor
 
@@ -60,4 +67,5 @@ El build anterior reportó un bundle JavaScript minificado de 657.89 kB, sobre e
 ## Historial
 
 - 2026-11-24: creado por solicitud de Kevin para que Claude Code conozca y avance los pendientes del proyecto junto con las nuevas tareas del chat. Los análisis y verificaciones listados no autorizan implementación.
+- 2026-11-25 (tarde): Kevin aprobó e implementé el code-split de P-04 (commits de `frontend/src`), verificado en build y navegador. Surgió P-05 (interfaz más limpia, comentario del profesor): primera pasada de limpieza de textos técnicos hecha; abierta a más indicaciones.
 - 2026-11-25: Kevin pidió "hacer todo lo pendiente". Se avanzaron los cuatro ítems en modo análisis/verificación (sin cambios de producto): P-01 ANALIZADO (ver `ANALISIS_METRICAS_ADMIN.md`), P-02 RESUELTO (el badge ya no existe), P-03 VERIFICADO PASS por código (emulación en navegador NOT TESTED), P-04 ANALIZADO (bundle 684.86 kB; recomendado code-split de las gráficas). Implementación de P-01 y P-04 queda pendiente de tu aprobación. Además se cerró un leftover de la sesión previa: endpoints de escritura de interacciones (Fase 4/5, commits d57f899/dc7bce5) y regeneración del PDF de resumen (f8eb7d2).
