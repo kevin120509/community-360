@@ -106,6 +106,10 @@ button, input { font: inherit; }
 .chart-card .recharts-cartesian-grid line { stroke: rgba(148, 163, 184, .14); }
 .live-card { background: linear-gradient(115deg, rgba(14, 30, 52, .98), rgba(11, 20, 35, .96)); }
 .live-feed-card { background: linear-gradient(145deg, rgba(12, 22, 37, .98), rgba(10, 17, 29, .98)); }
+.live-card-stats { display: flex; flex-wrap: wrap; gap: 10px; }
+.live-card-stats > div { min-width: 94px; border: 1px solid rgba(115, 145, 185, .14); border-radius: 10px; padding: 10px 14px; background: rgba(8, 13, 24, .42); }
+.live-card-stat-label { margin: 0; color: #8494aa; font-size: .7rem; }
+.live-card-stat-value { margin: .35rem 0 0; font-family: 'Fira Code', monospace; font-size: 1.15rem; color: #e6edf7; letter-spacing: -.02em; }
 .data-table-card { border-color: rgba(115, 145, 185, .2); }
 .table-scroll { overscroll-behavior-x: contain; scrollbar-color: #34445c #0b1320; scrollbar-width: thin; }
 .dashboard-shell .text-slate-500,
