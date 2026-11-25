@@ -8,3 +8,10 @@ graphify-out/cache/
 node_modules/
 frontend/dist/
 *.local
+
+# Herramientas locales (no forman parte del proyecto)
+.claude/
+.agents/
+skills-lock.json
+graphify-out/
+.vercel/

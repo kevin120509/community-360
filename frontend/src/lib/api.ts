@@ -1,5 +1,8 @@
-export const API_URL = 'http://localhost:8000'
-export const WS_URL = 'ws://localhost:8000'
+// En desarrollo apunta al backend local; en producción (Vercel) se definen
+// VITE_API_URL y VITE_WS_URL con la dirección pública del backend desplegado.
+const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env ?? {}
+export const API_URL = env.VITE_API_URL ?? 'http://localhost:8000'
+export const WS_URL = env.VITE_WS_URL ?? 'ws://localhost:8000'
 
 export type Kpis = {
   total_usuarios: number
