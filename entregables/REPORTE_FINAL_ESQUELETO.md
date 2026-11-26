@@ -167,8 +167,10 @@ y cómo el número de interacciones cambia **solo, sin recargar**:
 
 ## 6. Enlaces de Despliegue y Credenciales de Evaluación (OBLIGATORIO)
 
-- **Liga pública del frontend (Vercel):** (se llena cuando terminemos el despliegue).
-- **Liga pública del backend (Render):** (se llena al desplegar; su documentación automática queda en `…/docs`).
+- **Liga pública del frontend (Vercel):** https://frontend-two-ecru-18.vercel.app
+- **Liga pública del backend (Render):** https://community360-api-t2c9.onrender.com
+  - Documentación interactiva de la API (REST): https://community360-api-t2c9.onrender.com/docs
+  - Nota: el backend está en el plan gratuito de Render; si lleva ~15 min sin uso, la **primera** visita puede tardar ~50 s en "despertar". Conviene abrirlo un minuto antes de la evaluación.
 - **Usuario docente (ya creado y activo en el sistema):**
   - Usuario: `lizandro.reyes`
   - Correo (si aplica): `lizandro.reyes@utmetropolitana.edu.mx`
