@@ -29,4 +29,4 @@ services:
       - key: JWT_SECRET
         sync: false
       - key: FRONTEND_ORIGIN
-        sync: false
+        value: "https://frontend-two-ecru-18.vercel.app,https://frontend-mnw3dpp02-kevin120509s-projects.vercel.app"
