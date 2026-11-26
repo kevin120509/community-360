@@ -127,6 +127,24 @@ def usuarios_por_edad():
     }
 
 
+@router.get("/usuarios-por-estatus")
+def usuarios_por_estatus():
+    """Cantidad de usuarios por estatus (activo / en_riesgo / inactivo).
+
+    Señal de retención: cuantos usuarios estan activos, en riesgo de abandono
+    o inactivos. Usa el estatus que ya traen los usuarios desde el ETL."""
+    return {
+        "datos": db.fetch_all(
+            """SELECT COALESCE(est.nombre, '(sin dato)') AS estatus,
+                      count(*) AS total
+               FROM usuarios u
+               LEFT JOIN estatus_usuario est ON est.id = u.id_estatus
+               GROUP BY COALESCE(est.nombre, '(sin dato)')
+               ORDER BY total DESC"""
+        )
+    }
+
+
 @router.get("/explorar")
 def explorar(
     agrupar_por: str,

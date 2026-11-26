@@ -2,7 +2,7 @@
 // cargarse en el bundle inicial sin arrastrar las gráficas.
 import { type CSSProperties, type ReactNode } from 'react'
 import { BarChart3 } from 'lucide-react'
-import type { EdadRow, Interaction, Kpis, SentimientoRow, TemaRow } from './lib/api'
+import type { EdadRow, EstatusRow, Interaction, Kpis, SentimientoRow, TemaRow } from './lib/api'
 
 export type DeviceOption = { id_dispositivo: string | number; nombre: string }
 
@@ -15,6 +15,7 @@ export type DashboardPayload = {
   sentiment: SentimientoRow[]
   topics: TemaRow[]
   ages: EdadRow[]
+  statuses: EstatusRow[]
 }
 
 type ButtonProps = { children: ReactNode; onClick?: () => void; type?: 'button' | 'submit'; variant?: 'primary' | 'ghost'; disabled?: boolean; ariaLabel?: string }

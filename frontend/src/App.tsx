@@ -1,7 +1,60 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
-import { Activity, ArrowUpRight, BarChart3, Home, LockKeyhole, LogOut, MessageSquareText, Radio, SlidersHorizontal, Users, Wifi, WifiOff } from 'lucide-react'
-import { API_URL, apiFetch, type EdadRow, type Interaction, type Kpis, type SentimientoRow, type TemaRow, WS_URL } from './lib/api'
+import { Activity, AlertTriangle, ArrowRight, ArrowUpRight, BarChart3, Home, LockKeyhole, LogOut, MessageSquareText, ShieldAlert, SlidersHorizontal, TrendingDown, TrendingUp, Users, Wifi, WifiOff } from 'lucide-react'
+import { API_URL, apiFetch, type EdadRow, type EstatusRow, type Interaction, type Kpis, type SentimientoRow, type TemaRow, type UsuarioRow, WS_URL } from './lib/api'
 import { Badge, Button, Card, ChartSkeleton, QuickQuestionRow, type DashboardPayload, type DeviceOption } from './shared'
+
+// --- Cálculos de las 3 señales del Resumen (puros, se derivan de los datos ya cargados) ---
+const DAY_MS = 86_400_000
+
+// Actividad del periodo: interacciones de los últimos 30 días (hasta la fecha más
+// reciente registrada) y su variación contra los 30 días previos.
+function computeActivity(dates: { fecha: string; total: number }[]) {
+  if (!dates.length) return { current: 0, previous: 0, delta: null as number | null }
+  const parsed = dates
+    .map(row => ({ time: new Date(`${row.fecha}T00:00:00`).getTime(), total: row.total }))
+    .filter(row => !Number.isNaN(row.time))
+  if (!parsed.length) return { current: 0, previous: 0, delta: null }
+  const maxTime = Math.max(...parsed.map(row => row.time))
+  const startCurrent = maxTime - 29 * DAY_MS
+  const startPrev = maxTime - 59 * DAY_MS
+  let current = 0
+  let previous = 0
+  for (const row of parsed) {
+    if (row.time >= startCurrent && row.time <= maxTime) current += row.total
+    else if (row.time >= startPrev && row.time < startCurrent) previous += row.total
+  }
+  const delta = previous > 0 ? ((current - previous) / previous) * 100 : null
+  return { current, previous, delta }
+}
+
+// Clima: reparto positivo/neutral/negativo y porcentaje de negativas.
+function computeClimate(sentiment: SentimientoRow[]) {
+  const by = (categoria: string) => sentiment.find(row => row.categoria === categoria)?.total ?? 0
+  const positivo = by('positivo')
+  const neutral = by('neutral')
+  const negativo = by('negativo')
+  const total = positivo + neutral + negativo
+  return { positivo, neutral, negativo, total, pctNeg: total ? (negativo / total) * 100 : 0 }
+}
+
+// Retención: usuarios por estatus (activo / en_riesgo / inactivo).
+function computeRetention(statuses: EstatusRow[]) {
+  const by = (estatus: string) => statuses.find(row => row.estatus === estatus)?.total ?? 0
+  const activo = by('activo')
+  const enRiesgo = by('en_riesgo')
+  const inactivo = by('inactivo')
+  return { activo, enRiesgo, inactivo, total: activo + enRiesgo + inactivo }
+}
+
+// "última actividad" (fecha ISO o null) -> texto corto para la lista de retención.
+function formatUltimaActividad(value: string | null) {
+  if (!value) return { label: 'Sin registro', days: null as number | null }
+  const time = new Date(`${value}T00:00:00`).getTime()
+  if (Number.isNaN(time)) return { label: value, days: null }
+  const days = Math.max(0, Math.round((Date.now() - time) / DAY_MS))
+  const label = new Intl.DateTimeFormat('es-MX', { day: '2-digit', month: 'short', year: 'numeric' }).format(time).replace('.', '')
+  return { label, days }
+}
 
 // Secciones con gráficas (recharts): se cargan en diferido para que el login y el
 // Resumen no incluyan recharts en el bundle inicial.
@@ -108,7 +161,57 @@ function Metric({ title, value, detail, icon, accent = 'blue', loading = false, 
   </Card>
 }
 
-type UserProfile = { id_usuario: string; alias: string; rango_edad: string; interes_principal: string; plataforma_principal: string; es_artista: boolean; estatus: string; consentimiento_datos: boolean; pais: string }
+type UserProfile = { id_usuario: string; alias: string; rango_edad: string; interes_principal: string; plataforma_principal: string; es_artista: boolean; estatus: string; consentimiento_datos: boolean; ultima_actividad: string | null; pais: string }
+
+// Modal de perfil de usuario, reutilizado por Interacciones y por Retención.
+// Hace su propia carga y gestiona el foco; al cerrarse devuelve el foco al
+// elemento que lo abrió (la fila activa en el momento de abrir).
+function UserProfileModal({ userId, token, onClose }: { userId: string; token: string; onClose: () => void }) {
+  const [profile, setProfile] = useState<UserProfile | null>(null)
+  const [recent, setRecent] = useState<Interaction[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const closeRef = useRef<HTMLButtonElement>(null)
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
+
+  useEffect(() => {
+    let active = true
+    setLoading(true)
+    setError('')
+    setProfile(null)
+    setRecent([])
+    apiFetch<{ perfil: UserProfile; interacciones: Interaction[] }>(`/datos/usuario/${encodeURIComponent(userId)}`, token)
+      .then(result => { if (active) { setProfile(result.perfil); setRecent(result.interacciones) } })
+      .catch(reason => { if (active) setError(reason instanceof Error ? reason.message : 'No se pudo cargar el perfil.') })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [token, userId])
+
+  useEffect(() => {
+    const previouslyFocused = document.activeElement as HTMLElement | null
+    closeRef.current?.focus()
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onCloseRef.current()
+      if (event.key === 'Tab') { event.preventDefault(); closeRef.current?.focus() }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown)
+      previouslyFocused?.focus()
+    }
+  }, [])
+
+  const ultima = formatUltimaActividad(profile?.ultima_actividad ?? null)
+  return <div className="interaction-modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) onClose() }}>
+    <section className="interaction-detail-panel" role="dialog" aria-modal="true" aria-labelledby="interaction-detail-title">
+      <div className="interaction-detail-heading"><div><p className="text-xs font-semibold uppercase tracking-wider text-amber-300">Perfil de usuario</p><h2 id="interaction-detail-title" className="mt-1 text-xl font-semibold text-white">{profile?.alias || userId}</h2></div><button ref={closeRef} type="button" className="interaction-close" onClick={onClose}>Cerrar</button></div>
+      {loading && <p role="status" className="py-8 text-sm text-slate-400">Cargando perfil…</p>}
+      {error && <p role="alert" className="py-5 text-sm text-red-300">{error}</p>}
+      {profile && <><dl className="interaction-profile-grid">{[['Alias', profile.alias], ['País', profile.pais], ['Rango de edad', profile.rango_edad], ['Interés principal', profile.interes_principal], ['Plataforma principal', profile.plataforma_principal], ['Artista', profile.es_artista ? 'Sí' : 'No'], ['Estatus', profile.estatus], ['Última actividad', ultima.label], ['Consentimiento de datos', profile.consentimiento_datos ? 'Sí' : 'No']].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || '—'}</dd></div>)}</dl><div className="interaction-recent"><h3 className="mb-3 text-sm font-semibold text-slate-100">Interacciones recientes</h3>{recent.length ? <ul className="space-y-2">{recent.map(item => <li key={item.id_interaccion} className="interaction-recent-item"><div><p className="text-sm text-slate-200">{item.tema || 'Sin tema'}</p><p className="mt-1 text-xs text-slate-500">{item.fecha_hora ? new Date(item.fecha_hora).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' }) : 'Fecha no disponible'} · {item.canal}</p></div><span className="font-code text-xs text-amber-300">{item.sentimiento.toFixed(3)}</span></li>)}</ul> : <p className="text-sm text-slate-500">Sin interacciones recientes.</p>}</div></>}
+    </section>
+  </div>
+}
 
 function InteractionsSection({ token, format }: { token: string; format: Intl.NumberFormat }) {
   const [devices, setDevices] = useState<DeviceOption[]>([])
@@ -122,12 +225,6 @@ function InteractionsSection({ token, format }: { token: string; format: Intl.Nu
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [selectedUser, setSelectedUser] = useState<string | null>(null)
-  const [profile, setProfile] = useState<UserProfile | null>(null)
-  const [recent, setRecent] = useState<Interaction[]>([])
-  const [detailLoading, setDetailLoading] = useState(false)
-  const [detailError, setDetailError] = useState('')
-  const closeRef = useRef<HTMLButtonElement>(null)
-  const returnFocusRef = useRef<HTMLElement | null>(null)
 
   useEffect(() => {
     let active = true
@@ -158,34 +255,6 @@ function InteractionsSection({ token, format }: { token: string; format: Intl.Nu
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
   }, [token, device, sentiment, debouncedTopic, from, to])
-
-  useEffect(() => {
-    if (!selectedUser) return
-    let active = true
-    setDetailLoading(true)
-    setDetailError('')
-    setProfile(null)
-    setRecent([])
-    apiFetch<{ perfil: UserProfile; interacciones: Interaction[] }>(`/datos/usuario/${encodeURIComponent(selectedUser)}`, token)
-      .then(result => { if (active) { setProfile(result.perfil); setRecent(result.interacciones) } })
-      .catch(reason => { if (active) setDetailError(reason instanceof Error ? reason.message : 'No se pudo cargar el perfil.') })
-      .finally(() => { if (active) setDetailLoading(false) })
-    return () => { active = false }
-  }, [token, selectedUser])
-
-  useEffect(() => {
-    if (!selectedUser) return
-    closeRef.current?.focus()
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setSelectedUser(null)
-      if (event.key === 'Tab') { event.preventDefault(); closeRef.current?.focus() }
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown)
-      returnFocusRef.current?.focus()
-    }
-  }, [selectedUser])
 
   function clearFilters() {
     setDevice('')
@@ -221,8 +290,7 @@ function InteractionsSection({ token, format }: { token: string; format: Intl.Nu
     URL.revokeObjectURL(url)
   }
 
-  function openUser(row: HTMLTableRowElement, userId: string | number) {
-    returnFocusRef.current = row
+  function openUser(userId: string | number) {
     setSelectedUser(String(userId))
   }
 
@@ -249,20 +317,66 @@ function InteractionsSection({ token, format }: { token: string; format: Intl.Nu
         <div className="interaction-filter-actions"><Button variant="ghost" onClick={clearFilters}>Limpiar</Button><Button onClick={exportCsv} disabled={!rows.length}>Exportar CSV</Button></div>
       </div>
       {error && <p role="alert" className="px-5 py-3 text-sm text-red-300">{error}</p>}
-      <div className="table-scroll overflow-x-auto"><table className="w-full min-w-[780px] border-collapse text-left text-sm"><thead className="border-y border-slate-800 bg-slate-900/40 text-xs text-slate-500"><tr>{['Fecha', 'Usuario', 'Canal', 'Tema', 'Dispositivo', 'Sentimiento', 'Reacciones'].map(item => <th key={item} className="px-5 py-3 font-medium">{item}</th>)}</tr></thead><tbody className="divide-y divide-slate-800/70">{rows.map(item => <tr key={item.id_interaccion} tabIndex={0} onClick={event => openUser(event.currentTarget, item.id_usuario)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openUser(event.currentTarget, item.id_usuario) } }} aria-label={`Ver perfil de usuario ${item.id_usuario}`} className="interaction-row"><td className="whitespace-nowrap px-5 py-3.5 font-code text-xs text-slate-400">{item.fecha_hora ? new Date(item.fecha_hora).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' }) : '—'}</td><td className="px-5 py-3.5 text-slate-300">{item.id_usuario}</td><td className="px-5 py-3.5"><Badge tone="slate">{item.canal}</Badge></td><td className="px-5 py-3.5 text-slate-300">{item.tema}</td><td className="px-5 py-3.5 text-slate-400">{item.dispositivo ?? '—'}</td><td className={`px-5 py-3.5 font-code text-xs ${item.sentimiento >= 0 ? 'text-emerald-400' : 'text-amber-400'}`}>{item.sentimiento.toFixed(3)}</td><td className="px-5 py-3.5 font-code text-xs text-slate-400">{format.format(item.reacciones_recibidas)}</td></tr>)}</tbody></table>
+      <div className="table-scroll overflow-x-auto"><table className="w-full min-w-[780px] border-collapse text-left text-sm"><thead className="border-y border-slate-800 bg-slate-900/40 text-xs text-slate-500"><tr>{['Fecha', 'Usuario', 'Canal', 'Tema', 'Dispositivo', 'Sentimiento', 'Reacciones'].map(item => <th key={item} className="px-5 py-3 font-medium">{item}</th>)}</tr></thead><tbody className="divide-y divide-slate-800/70">{rows.map(item => <tr key={item.id_interaccion} tabIndex={0} onClick={() => openUser(item.id_usuario)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openUser(item.id_usuario) } }} aria-label={`Ver perfil de usuario ${item.id_usuario}`} className="interaction-row"><td className="whitespace-nowrap px-5 py-3.5 font-code text-xs text-slate-400">{item.fecha_hora ? new Date(item.fecha_hora).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' }) : '—'}</td><td className="px-5 py-3.5 text-slate-300">{item.id_usuario}</td><td className="px-5 py-3.5"><Badge tone="slate">{item.canal}</Badge></td><td className="px-5 py-3.5 text-slate-300">{item.tema}</td><td className="px-5 py-3.5 text-slate-400">{item.dispositivo ?? '—'}</td><td className={`px-5 py-3.5 font-code text-xs ${item.sentimiento >= 0 ? 'text-emerald-400' : 'text-amber-400'}`}>{item.sentimiento.toFixed(3)}</td><td className="px-5 py-3.5 font-code text-xs text-slate-400">{format.format(item.reacciones_recibidas)}</td></tr>)}</tbody></table>
         {!loading && !error && rows.length === 0 && <div className="px-5 py-10 text-center text-sm text-slate-400">Sin resultados</div>}
         {loading && <div role="status" className="px-5 py-5 text-center text-sm text-slate-500">Cargando interacciones…</div>}
       </div>
     </Card>
-    {selectedUser && <div className="interaction-modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) setSelectedUser(null) }}>
-      <section className="interaction-detail-panel" role="dialog" aria-modal="true" aria-labelledby="interaction-detail-title">
-        <div className="interaction-detail-heading"><div><p className="text-xs font-semibold uppercase tracking-wider text-amber-300">Perfil de usuario</p><h2 id="interaction-detail-title" className="mt-1 text-xl font-semibold text-white">{profile?.alias || selectedUser}</h2></div><button ref={closeRef} type="button" className="interaction-close" onClick={() => setSelectedUser(null)}>Cerrar</button></div>
-        {detailLoading && <p role="status" className="py-8 text-sm text-slate-400">Cargando perfil…</p>}
-        {detailError && <p role="alert" className="py-5 text-sm text-red-300">{detailError}</p>}
-        {profile && <><dl className="interaction-profile-grid">{[['Alias', profile.alias], ['País', profile.pais], ['Rango de edad', profile.rango_edad], ['Interés principal', profile.interes_principal], ['Plataforma principal', profile.plataforma_principal], ['Artista', profile.es_artista ? 'Sí' : 'No'], ['Estatus', profile.estatus], ['Consentimiento de datos', profile.consentimiento_datos ? 'Sí' : 'No']].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || '—'}</dd></div>)}</dl><div className="interaction-recent"><h3 className="mb-3 text-sm font-semibold text-slate-100">Interacciones recientes</h3>{recent.length ? <ul className="space-y-2">{recent.map(item => <li key={item.id_interaccion} className="interaction-recent-item"><div><p className="text-sm text-slate-200">{item.tema || 'Sin tema'}</p><p className="mt-1 text-xs text-slate-500">{item.fecha_hora ? new Date(item.fecha_hora).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' }) : 'Fecha no disponible'} · {item.canal}</p></div><span className="font-code text-xs text-amber-300">{item.sentimiento.toFixed(3)}</span></li>)}</ul> : <p className="text-sm text-slate-500">Sin interacciones recientes.</p>}</div></>}
-      </section>
-    </div>}
+    {selectedUser && <UserProfileModal userId={selectedUser} token={token} onClose={() => setSelectedUser(null)} />}
   </>
+}
+
+const RETENTION_TONES = {
+  emerald: 'border-emerald-500/25 bg-emerald-500/5 text-emerald-300',
+  amber: 'border-amber-500/30 bg-amber-500/10 text-amber-200',
+  rose: 'border-rose-500/25 bg-rose-500/5 text-rose-300',
+} as const
+
+function RetentionSection({ token, statuses, format }: { token: string; statuses: EstatusRow[]; format: Intl.NumberFormat }) {
+  const [rows, setRows] = useState<UsuarioRow[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [selectedUser, setSelectedUser] = useState<string | null>(null)
+  const retention = useMemo(() => computeRetention(statuses), [statuses])
+
+  useEffect(() => {
+    let active = true
+    setLoading(true)
+    setError('')
+    apiFetch<{ datos: UsuarioRow[] }>('/datos/usuarios?estatus=en_riesgo&orden=ultima_actividad&limit=100', token)
+      .then(result => { if (active) setRows(result.datos) })
+      .catch(reason => { if (active) { setRows([]); setError(reason instanceof Error ? reason.message : 'No se pudieron cargar los usuarios en riesgo.') } })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [token])
+
+  const pills = [
+    { key: 'activo', label: 'Activos', value: retention.activo, tone: 'emerald' as const, hint: 'Participan con regularidad' },
+    { key: 'en_riesgo', label: 'En riesgo', value: retention.enRiesgo, tone: 'amber' as const, hint: 'Podrían abandonar la comunidad' },
+    { key: 'inactivo', label: 'Inactivos', value: retention.inactivo, tone: 'rose' as const, hint: 'Sin actividad reciente' },
+  ]
+
+  return <div className="retention-section space-y-4">
+    <div className="dashboard-intro mb-1"><p className="section-eyebrow text-sm text-blue-300">COMMUNITY 360 <span aria-hidden="true">/</span> RETENCIÓN</p><h2 className="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-3xl">¿Quién está por irse?</h2><p className="mt-2 text-sm text-slate-400">Reparto de usuarios por estatus y lista de quienes están en riesgo, para reengancharlos.</p></div>
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      {pills.map(pill => <Card key={pill.key} className={`reveal-card border p-5 ${RETENTION_TONES[pill.tone]}`}><p className="text-sm font-medium opacity-90">{pill.label}</p><p className="mt-3 font-code text-3xl font-semibold tracking-tight text-white">{format.format(pill.value)}</p><p className="mt-2 text-xs opacity-80">{pill.hint}</p></Card>)}
+    </div>
+    {error && <div role="alert" className="rounded-lg border border-red-500/30 bg-red-950/30 px-4 py-3 text-sm text-red-200">{error}</div>}
+    <Card className="data-table-card overflow-hidden">
+      <div className="interaction-card-heading flex items-center justify-between gap-3 px-5 py-4 sm:px-6">
+        <div><h3 className="text-sm font-semibold text-slate-100">Usuarios en riesgo</h3><p className="mt-1 text-xs text-slate-500">Ordenados por ausencia (los que llevan más tiempo sin actividad, primero). Selecciona una fila para ver el perfil.</p></div>
+        <Badge tone="amber">{loading ? 'Cargando' : `${rows.length} usuarios`}</Badge>
+      </div>
+      <div className="table-scroll overflow-x-auto"><table className="w-full min-w-[720px] border-collapse text-left text-sm"><thead className="border-y border-slate-800 bg-slate-900/40 text-xs text-slate-500"><tr>{['Usuario', 'Última actividad', 'Rango de edad', 'Interés', 'Plataforma'].map(item => <th key={item} className="px-5 py-3 font-medium">{item}</th>)}</tr></thead><tbody className="divide-y divide-slate-800/70">{rows.map(item => {
+        const ultima = formatUltimaActividad(item.ultima_actividad)
+        return <tr key={item.id_usuario} tabIndex={0} onClick={() => setSelectedUser(item.id_usuario)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setSelectedUser(item.id_usuario) } }} aria-label={`Ver perfil de ${item.alias || item.id_usuario}`} className="interaction-row"><td className="px-5 py-3.5 text-slate-200">{item.alias || item.id_usuario}</td><td className="whitespace-nowrap px-5 py-3.5 text-slate-400"><span className="font-code text-xs text-slate-300">{ultima.label}</span>{ultima.days !== null && <span className="ml-2 text-xs text-slate-500">hace {ultima.days} d</span>}</td><td className="px-5 py-3.5 text-slate-400">{item.rango_edad || '—'}</td><td className="px-5 py-3.5 text-slate-400">{item.interes_principal || '—'}</td><td className="px-5 py-3.5 text-slate-400">{item.plataforma_principal || '—'}</td></tr>
+      })}</tbody></table>
+        {!loading && !error && rows.length === 0 && <div className="px-5 py-10 text-center text-sm text-slate-400">No hay usuarios en riesgo.</div>}
+        {loading && <div role="status" className="px-5 py-5 text-center text-sm text-slate-500">Cargando usuarios…</div>}
+      </div>
+    </Card>
+    {selectedUser && <UserProfileModal userId={selectedUser} token={token} onClose={() => setSelectedUser(null)} />}
+  </div>
 }
 
 function Dashboard({ token, onLogout }: { token: string; onLogout: () => void }) {
@@ -273,7 +387,7 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
   const [reload, setReload] = useState(0)
   const [splashMounted, setSplashMounted] = useState(true)
   const [splashExiting, setSplashExiting] = useState(false)
-  const [activeSection, setActiveSection] = useState<'resumen' | 'graficas' | 'tiempo-real' | 'interacciones' | 'explorar'>('resumen')
+  const [activeSection, setActiveSection] = useState<'resumen' | 'graficas' | 'tiempo-real' | 'interacciones' | 'explorar' | 'retencion'>('resumen')
   const retries = useRef(0)
   const countUpPlayed = useRef<Record<string, { current: boolean }>>({})
   const reducedMotion = useReducedMotion()
@@ -305,8 +419,9 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
       apiFetch<{ datos: SentimientoRow[] }>('/dashboard/sentimiento-distribucion', token),
       apiFetch<{ datos: TemaRow[] }>('/dashboard/interacciones-por-tema', token),
       apiFetch<{ datos: EdadRow[] }>('/dashboard/usuarios-por-edad', token),
-    ]).then(([kpis, devices, countries, dates, interactions, sentiment, topics, ages]) => {
-      if (active) setData({ kpis, devices: devices.datos, countries: countries.datos.slice(0, 10), dates: dates.datos, interactions: interactions.datos, sentiment: sentiment.datos, topics: topics.datos.slice(0, 10), ages: ages.datos })
+      apiFetch<{ datos: EstatusRow[] }>('/dashboard/usuarios-por-estatus', token),
+    ]).then(([kpis, devices, countries, dates, interactions, sentiment, topics, ages, statuses]) => {
+      if (active) setData({ kpis, devices: devices.datos, countries: countries.datos.slice(0, 10), dates: dates.datos, interactions: interactions.datos, sentiment: sentiment.datos, topics: topics.datos.slice(0, 10), ages: ages.datos, statuses: statuses.datos })
     }).catch(reason => { if (active) setError(reason instanceof Error ? reason.message : 'No se pudieron cargar los datos.') })
     return () => { active = false }
   }, [token, reload])
@@ -344,7 +459,11 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
     { id: 'tiempo-real' as const, label: 'Tiempo real', icon: Activity },
     { id: 'interacciones' as const, label: 'Interacciones', icon: MessageSquareText },
     { id: 'explorar' as const, label: 'Explorar', icon: SlidersHorizontal },
+    { id: 'retencion' as const, label: 'Retención', icon: ShieldAlert },
   ]
+  const activity = useMemo(() => computeActivity(data?.dates ?? []), [data?.dates])
+  const climate = useMemo(() => computeClimate(data?.sentiment ?? []), [data?.sentiment])
+  const retention = useMemo(() => computeRetention(data?.statuses ?? []), [data?.statuses])
   const chartSkeletons = <>
     <ChartSkeleton title="Interacciones por dispositivo" hint="Distribución por dispositivo" order={6} reducedMotion={reducedMotion} />
     <ChartSkeleton title="Usuarios por país" hint="Los diez países con más usuarios" order={7} reducedMotion={reducedMotion} />
@@ -380,22 +499,42 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
       {activeSection === 'resumen' && <div className="dashboard-intro mb-7 flex flex-wrap items-end justify-between gap-4"><div><p className="section-eyebrow text-sm text-blue-300">COMMUNITY 360 <span aria-hidden="true">/</span> RESUMEN</p><h2 className="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-3xl">La actividad de tu comunidad</h2><p className="mt-2 text-sm text-slate-400">Indicadores y conversaciones recientes de la plataforma.</p></div><Button variant="ghost" onClick={() => setReload(value => value + 1)}>Actualizar datos</Button></div>}
       {error && <div role="alert" className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-500/30 bg-red-950/30 px-4 py-3 text-sm text-red-200"><span>{error}</span><button onClick={() => setReload(value => value + 1)} className="cursor-pointer font-semibold text-white underline underline-offset-4">Reintentar</button></div>}
       {activeSection === 'resumen' && <>
-      <div className="metric-grid grid grid-cols-2 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {!data && !error ? <>
-          <Metric played={metricRef("Usuarios")} title="Usuarios" value={null} detail="" icon={<Users size={18} />} loading order={0} />
-          <Metric played={metricRef("Interacciones")} title="Interacciones" value={null} detail="" icon={<MessageSquareText size={18} />} loading order={1} />
-          <Metric played={metricRef("Dispositivos")} title="Dispositivos" value={null} detail="" icon={<Radio size={18} />} loading order={2} />
-          <Metric played={metricRef("Consentimiento")} title="Consentimiento" value={null} detail="" icon={<LockKeyhole size={18} />} accent="amber" loading order={3} />
-        </> : <>
-          <Metric played={metricRef("Usuarios")} title="Usuarios" value={kpis?.total_usuarios ?? null} detail="Usuarios registrados" icon={<Users size={18} />} order={0} reducedMotion={reducedMotion} />
-          <Metric played={metricRef("Interacciones")} title="Interacciones" value={kpis?.total_interacciones ?? null} detail="Interacciones registradas" icon={<MessageSquareText size={18} />} order={1} reducedMotion={reducedMotion} />
-          <Metric played={metricRef("Dispositivos")} title="Dispositivos" value={kpis?.total_dispositivos ?? null} detail="Dispositivos registrados" icon={<Radio size={18} />} order={2} reducedMotion={reducedMotion} />
-          <Metric played={metricRef("Consentimiento")} title="Consentimiento" value={kpis?.porcentaje_consentimiento ?? null} detail={kpis ? `${format.format(kpis.usuarios_con_consentimiento)} usuarios` : 'Usuarios con consentimiento'} icon={<LockKeyhole size={18} />} accent="amber" order={3} reducedMotion={reducedMotion} />
-        </>}
+      <div className="signal-grid grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <Card style={{ '--stagger-index': 0 } as CSSProperties} className="reveal-card p-5">
+          <div className="flex items-start justify-between"><div><p className="text-sm font-medium text-slate-200">Actividad</p><p className="mt-0.5 text-xs text-slate-500">Últimos 30 días</p></div><span className="grid h-9 w-9 place-items-center rounded-lg bg-blue-500/10 text-blue-300"><Activity size={18} /></span></div>
+          <p className="mt-4 font-code text-3xl font-medium tracking-tight text-white">{data ? format.format(activity.current) : '—'}</p>
+          <p className="mt-1 text-xs text-slate-500">interacciones en el periodo</p>
+          <div className="mt-3 text-xs">{!data ? <span className="text-slate-600">Cargando…</span> : activity.delta === null ? <span className="text-slate-500">Sin periodo anterior para comparar</span> : <span className={`inline-flex items-center gap-1 font-medium ${activity.delta >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{activity.delta >= 0 ? <TrendingUp size={14} /> : <TrendingDown size={14} />}{activity.delta >= 0 ? '+' : ''}{activity.delta.toFixed(1)}% vs. 30 días previos</span>}</div>
+        </Card>
+        <Card style={{ '--stagger-index': 1 } as CSSProperties} className="reveal-card p-5">
+          <div className="flex items-start justify-between"><div><p className="text-sm font-medium text-slate-200">Retención</p><p className="mt-0.5 text-xs text-slate-500">¿Quién está por irse?</p></div><span className="grid h-9 w-9 place-items-center rounded-lg bg-amber-500/10 text-amber-300"><ShieldAlert size={18} /></span></div>
+          <div className="mt-4 grid grid-cols-3 gap-2 text-center">
+            <div><p className="font-code text-xl font-semibold text-emerald-300">{data ? format.format(retention.activo) : '—'}</p><p className="mt-1 text-[11px] text-slate-500">Activos</p></div>
+            <div className="rounded-lg bg-amber-500/10 py-1"><p className="font-code text-xl font-semibold text-amber-200">{data ? format.format(retention.enRiesgo) : '—'}</p><p className="mt-1 text-[11px] text-amber-300/80">En riesgo</p></div>
+            <div><p className="font-code text-xl font-semibold text-rose-300">{data ? format.format(retention.inactivo) : '—'}</p><p className="mt-1 text-[11px] text-slate-500">Inactivos</p></div>
+          </div>
+          <button type="button" onClick={() => setActiveSection('retencion')} className="signal-link mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-amber-300 hover:text-amber-200">Ver usuarios en riesgo <ArrowRight size={14} /></button>
+        </Card>
+        <Card style={{ '--stagger-index': 2 } as CSSProperties} className="reveal-card p-5">
+          <div className="flex items-start justify-between"><div><p className="text-sm font-medium text-slate-200">Clima</p><p className="mt-0.5 text-xs text-slate-500">¿De qué se quejan?</p></div><span className="grid h-9 w-9 place-items-center rounded-lg bg-rose-500/10 text-rose-300"><AlertTriangle size={18} /></span></div>
+          <p className="mt-4 font-code text-3xl font-medium tracking-tight text-white">{data ? `${climate.pctNeg.toFixed(1)}%` : '—'}</p>
+          <p className="mt-1 text-xs text-slate-500">interacciones negativas</p>
+          {data && climate.total > 0 && <div className="mt-3 flex h-2 overflow-hidden rounded-full bg-slate-800" role="img" aria-label={`Positivas ${climate.positivo}, neutrales ${climate.neutral}, negativas ${climate.negativo}`}><span className="bg-emerald-500" style={{ width: `${(climate.positivo / climate.total) * 100}%` }} /><span className="bg-slate-500" style={{ width: `${(climate.neutral / climate.total) * 100}%` }} /><span className="bg-rose-500" style={{ width: `${(climate.negativo / climate.total) * 100}%` }} /></div>}
+          <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-500"><span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-emerald-500" />Positivas {data ? format.format(climate.positivo) : '—'}</span><span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-slate-500" />Neutrales {data ? format.format(climate.neutral) : '—'}</span><span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-rose-500" />Negativas {data ? format.format(climate.negativo) : '—'}</span></div>
+          <button type="button" onClick={() => setActiveSection('explorar')} className="signal-link mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-blue-300 hover:text-blue-200">Ver de qué se quejan <ArrowRight size={14} /></button>
+        </Card>
       </div>
-      <div className="metric-grid mt-4 grid grid-cols-2 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {!data && !error ? <Metric played={metricRef("Sentimiento promedio")} title="Sentimiento promedio" value={null} detail="" icon={<Activity size={18} />} accent="amber" loading order={4} /> : <Metric played={metricRef("Sentimiento promedio")} title="Sentimiento promedio" value={kpis?.sentimiento_promedio ?? null} detail="Promedio de interacciones" icon={<Activity size={18} />} accent="amber" order={4} reducedMotion={reducedMotion} />}
-        <Card style={{ '--stagger-index': 5 } as CSSProperties} className="live-card reveal-card col-span-2 flex flex-wrap items-center justify-between gap-5 p-5 sm:col-span-1 lg:col-span-3"><div className="min-w-[150px]"><div className="flex items-center gap-2 text-sm text-slate-400"><span className={`live-indicator h-2 w-2 rounded-full ${connected ? 'bg-emerald-400' : 'bg-slate-600'}`} />Datos en vivo</div><p key={lastUpdate?.getTime() ?? 0} className="live-count mt-2 font-code text-3xl font-medium tracking-tight text-white">{lastUpdate ? lastUpdate.toLocaleTimeString('es-MX') : '—'}</p><p className="mt-1 text-xs text-slate-500">{connected ? 'Última actualización en tiempo real' : 'Reconectando…'}</p></div><div className="live-card-stats">{([['Usuarios', kpis ? format.format(kpis.total_usuarios) : '—'], ['Interacciones', kpis ? format.format(kpis.total_interacciones) : '—'], ['Sentimiento', kpis ? String(kpis.sentimiento_promedio) : '—']] as const).map(([label, val]) => <div key={label}><p className="live-card-stat-label">{label}</p><p className="live-card-stat-value">{val}</p></div>)}</div></Card>
+      <Card style={{ '--stagger-index': 3 } as CSSProperties} className="live-card reveal-card mt-4 flex flex-wrap items-center justify-between gap-5 p-5"><div className="min-w-[150px]"><div className="flex items-center gap-2 text-sm text-slate-400"><span className={`live-indicator h-2 w-2 rounded-full ${connected ? 'bg-emerald-400' : 'bg-slate-600'}`} />Datos en vivo</div><p key={lastUpdate?.getTime() ?? 0} className="live-count mt-2 font-code text-3xl font-medium tracking-tight text-white">{lastUpdate ? lastUpdate.toLocaleTimeString('es-MX') : '—'}</p><p className="mt-1 text-xs text-slate-500">{connected ? 'Última actualización en tiempo real' : 'Reconectando…'}</p></div><div className="live-card-stats">{([['Usuarios', kpis ? format.format(kpis.total_usuarios) : '—'], ['Interacciones', kpis ? format.format(kpis.total_interacciones) : '—'], ['Sentimiento', kpis ? String(kpis.sentimiento_promedio) : '—']] as const).map(([label, val]) => <div key={label}><p className="live-card-stat-label">{label}</p><p className="live-card-stat-value">{val}</p></div>)}</div></Card>
+      <div className="metric-grid mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3">
+        {!data && !error ? <>
+          <Metric played={metricRef("Usuarios")} title="Usuarios" value={null} detail="" icon={<Users size={18} />} loading order={4} />
+          <Metric played={metricRef("Interacciones")} title="Interacciones" value={null} detail="" icon={<MessageSquareText size={18} />} loading order={5} />
+          <Metric played={metricRef("Consentimiento")} title="Consentimiento" value={null} detail="" icon={<LockKeyhole size={18} />} accent="amber" loading order={6} />
+        </> : <>
+          <Metric played={metricRef("Usuarios")} title="Usuarios" value={kpis?.total_usuarios ?? null} detail="Usuarios registrados" icon={<Users size={18} />} order={4} reducedMotion={reducedMotion} />
+          <Metric played={metricRef("Interacciones")} title="Interacciones" value={kpis?.total_interacciones ?? null} detail="Total acumulado" icon={<MessageSquareText size={18} />} order={5} reducedMotion={reducedMotion} />
+          <Metric played={metricRef("Consentimiento")} title="Consentimiento" value={kpis?.porcentaje_consentimiento ?? null} detail={kpis ? `${format.format(kpis.usuarios_con_consentimiento)} usuarios` : 'Usuarios con consentimiento'} icon={<LockKeyhole size={18} />} accent="amber" order={6} reducedMotion={reducedMotion} />
+        </>}
       </div>
       </>}
       {(activeSection === 'graficas' || activeSection === 'tiempo-real') && <div className="chart-grid mt-7 grid gap-4 lg:grid-cols-2">
@@ -406,6 +545,7 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
       </div>}
       {activeSection === 'interacciones' && <InteractionsSection token={token} format={format} />}
       {activeSection === 'explorar' && <Suspense fallback={<div className="grid min-h-[320px] place-items-center text-sm text-slate-500">Cargando…</div>}><ExploreSection token={token} reducedMotion={reducedMotion} /></Suspense>}
+      {activeSection === 'retencion' && <RetentionSection token={token} statuses={data?.statuses ?? []} format={format} />}
       <footer className="mt-8 flex items-center justify-between border-t border-slate-800/70 pt-4 text-xs text-slate-600"><span>COMMUNITY 360</span><span>Panel de gestión de comunidad</span></footer>
       </section>
     </div>

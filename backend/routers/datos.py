@@ -55,8 +55,19 @@ _JOINS_USUARIO = (
 _SELECT_USUARIO = (
     "u.id_usuario, u.alias, re.nombre AS rango_edad, it.nombre AS interes_principal,"
     " pl.nombre AS plataforma_principal, u.es_artista, est.nombre AS estatus,"
-    " u.consentimiento_datos, p.nombre AS pais"
+    " u.consentimiento_datos, u.ultima_actividad, p.nombre AS pais"
 )
+
+# Lista blanca de estatus por los que se puede FILTRAR en /datos/usuarios.
+# Coincide con el catalogo estatus_usuario cargado en el ETL.
+_ESTATUS_PERMITIDOS = ("activo", "en_riesgo", "inactivo")
+
+# Ordenes permitidos para /datos/usuarios (la expresion SQL sale de este
+# diccionario fijo, nunca del usuario, asi que es seguro interpolarla).
+_ORDENES_USUARIO = {
+    "id": "u.id_usuario",
+    "ultima_actividad": "u.ultima_actividad ASC NULLS FIRST",
+}
 
 # Lista blanca de catalogos editables: campo de entrada -> (tabla, col_id, col_fk).
 # Los nombres salen de ESTE diccionario fijo, nunca del usuario -> es seguro
@@ -163,13 +174,46 @@ def _armar_filtros_interacciones(
 def listar_usuarios(
     limit: int = Query(50, ge=1, le=500, description="Cuantos traer"),
     offset: int = Query(0, ge=0, description="Desde cual empezar"),
+    estatus: str = Query(
+        None, description="Filtra por estatus: activo, en_riesgo o inactivo"
+    ),
+    orden: str = Query(
+        None, description="Orden opcional: ultima_actividad (ausentes primero)"
+    ),
 ):
-    """Lista de usuarios (con su pais si dieron consentimiento), paginada."""
-    total = db.fetch_one("SELECT count(*) AS total FROM usuarios")["total"]
+    """Lista de usuarios (con su pais si dieron consentimiento), paginada.
+
+    Admite filtrar por `estatus` (para la vista de Retencion: usuarios en riesgo)
+    y ordenar por `ultima_actividad`, dejando primero a quienes llevan mas tiempo
+    ausentes, para poder reengancharlos."""
+    if estatus is not None and estatus not in _ESTATUS_PERMITIDOS:
+        raise HTTPException(
+            status_code=400,
+            detail="estatus debe ser uno de: " + ", ".join(_ESTATUS_PERMITIDOS),
+        )
+    orden_sql = _ORDENES_USUARIO.get(orden or "id")
+    if orden_sql is None:
+        raise HTTPException(
+            status_code=400,
+            detail="orden debe ser uno de: " + ", ".join(_ORDENES_USUARIO),
+        )
+
+    if estatus is not None:
+        total = db.fetch_one(
+            "SELECT count(*) AS total FROM usuarios u"
+            " LEFT JOIN estatus_usuario est ON est.id = u.id_estatus"
+            " WHERE est.nombre = %s",
+            (estatus,),
+        )["total"]
+        where_sql, params_filtro = " WHERE est.nombre = %s", (estatus,)
+    else:
+        total = db.fetch_one("SELECT count(*) AS total FROM usuarios")["total"]
+        where_sql, params_filtro = "", ()
+
     datos = db.fetch_all(
-        "SELECT " + _SELECT_USUARIO + " FROM usuarios u" + _JOINS_USUARIO +
-        " ORDER BY u.id_usuario LIMIT %s OFFSET %s",
-        (limit, offset),
+        "SELECT " + _SELECT_USUARIO + " FROM usuarios u" + _JOINS_USUARIO + where_sql +
+        " ORDER BY " + orden_sql + " LIMIT %s OFFSET %s",
+        params_filtro + (limit, offset),
     )
     return {"total": total, "limit": limit, "offset": offset, "datos": datos}
 

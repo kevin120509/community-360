@@ -16,6 +16,20 @@ export type Kpis = {
 export type SentimientoRow = { categoria: 'positivo' | 'neutral' | 'negativo'; total: number }
 export type TemaRow = { tema: string; total: number }
 export type EdadRow = { rango_edad: string; total: number }
+export type EstatusRow = { estatus: string; total: number }
+
+export type UsuarioRow = {
+  id_usuario: string
+  alias: string
+  rango_edad: string
+  interes_principal: string
+  plataforma_principal: string
+  es_artista: boolean
+  estatus: string
+  consentimiento_datos: boolean
+  ultima_actividad: string | null
+  pais: string
+}
 export type ExploreGroupBy = 'tema' | 'canal' | 'tipo' | 'idioma' | 'dispositivo' | 'sentimiento'
 export type ExploreRow = { categoria: string; total: number }
 
