@@ -70,3 +70,30 @@ export async function apiFetch<T>(path: string, token: string, init?: RequestIni
   if (!response.ok) throw new Error('No se pudo cargar la información. Inténtalo de nuevo.')
   return response.json() as Promise<T>
 }
+
+// Escritura (crear / editar / borrar). A diferencia de apiFetch, intenta leer el
+// campo `detail` que manda el backend para mostrar el motivo real del error
+// (p. ej. "id_usuario no existe en el padrón") en vez de un mensaje genérico.
+export async function apiSend<T>(path: string, token: string, method: 'POST' | 'PUT' | 'DELETE', body?: unknown): Promise<T> {
+  const response = await fetch(`${API_URL}${path}`, {
+    method,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+    },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  })
+  if (response.status === 401) {
+    window.dispatchEvent(new Event('auth:expired'))
+    throw new Error('La sesión expiró. Inicia sesión de nuevo.')
+  }
+  if (!response.ok) {
+    let detail = ''
+    try {
+      const data = await response.json() as { detail?: unknown }
+      if (typeof data.detail === 'string') detail = data.detail
+    } catch { /* respuesta sin cuerpo JSON */ }
+    throw new Error(detail || 'No se pudo completar la operación. Inténtalo de nuevo.')
+  }
+  return response.json() as Promise<T>
+}

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
-import { Activity, AlertTriangle, ArrowRight, ArrowUpRight, BarChart3, Home, LockKeyhole, LogOut, MessageSquareText, ShieldAlert, SlidersHorizontal, TrendingDown, TrendingUp, Users, Wifi, WifiOff } from 'lucide-react'
-import { API_URL, apiFetch, type EdadRow, type EstatusRow, type Interaction, type Kpis, type SentimientoRow, type TemaRow, type UsuarioRow, WS_URL } from './lib/api'
+import { Activity, AlertTriangle, ArrowRight, ArrowUpRight, BarChart3, Home, LockKeyhole, LogOut, MessageSquareText, Pencil, Plus, ShieldAlert, SlidersHorizontal, Trash2, TrendingDown, TrendingUp, Users, Wifi, WifiOff } from 'lucide-react'
+import { API_URL, apiFetch, apiSend, type EdadRow, type EstatusRow, type Interaction, type Kpis, type SentimientoRow, type TemaRow, type UsuarioRow, WS_URL } from './lib/api'
 import { Badge, Button, Card, ChartSkeleton, QuickQuestionRow, type DashboardPayload, type DeviceOption } from './shared'
 
 // --- Cálculos de las 3 señales del Resumen (puros, se derivan de los datos ya cargados) ---
@@ -213,6 +213,160 @@ function UserProfileModal({ userId, token, onClose }: { userId: string; token: s
   </div>
 }
 
+// --- CRUD de interacciones (Fase 5): crear, editar y borrar desde la pantalla. ---
+// El backend ya expone POST/PUT/DELETE /datos/interacciones; aquí solo se operan.
+const SENTIMIENTO_OPCIONES = [
+  { value: 'positivo', label: 'Positivo (a gusto)', num: 0.5 },
+  { value: 'neutral', label: 'Neutral', num: 0 },
+  { value: 'negativo', label: 'Negativo (queja)', num: -0.5 },
+] as const
+
+function bucketSentimiento(valor: number | null | undefined): string {
+  if (valor === null || valor === undefined) return 'neutral'
+  if (valor > 0.15) return 'positivo'
+  if (valor < -0.15) return 'negativo'
+  return 'neutral'
+}
+
+function fechaParaInput(iso: string | null): string {
+  if (!iso) return ''
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return ''
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+function InteractionFormModal({ token, mode, initial, deviceOptions, suggestions, onClose, onSaved }: {
+  token: string
+  mode: 'crear' | 'editar'
+  initial: Interaction | null
+  deviceOptions: DeviceOption[]
+  suggestions: { canal: string[]; tipo: string[]; tema: string[]; idioma: string[] }
+  onClose: () => void
+  onSaved: (message: string) => void
+}) {
+  const [idUsuario, setIdUsuario] = useState(initial ? String(initial.id_usuario) : '')
+  const [canal, setCanal] = useState(initial?.canal ?? '')
+  const [tipo, setTipo] = useState(initial?.tipo ?? '')
+  const [tema, setTema] = useState(initial?.tema ?? '')
+  const [idioma, setIdioma] = useState(initial?.idioma ?? '')
+  const [dispositivo, setDispositivo] = useState(initial?.dispositivo ?? '')
+  const [texto, setTexto] = useState('')
+  const initialBucket = bucketSentimiento(initial?.sentimiento)
+  const [sentimiento, setSentimiento] = useState(initialBucket)
+  const [reacciones, setReacciones] = useState(initial ? String(initial.reacciones_recibidas) : '0')
+  const [fecha, setFecha] = useState(initial ? fechaParaInput(initial.fecha_hora) : '')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const closeRef = useRef<HTMLButtonElement>(null)
+  const savingRef = useRef(false)
+  savingRef.current = saving
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
+
+  useEffect(() => {
+    const previouslyFocused = document.activeElement as HTMLElement | null
+    closeRef.current?.focus()
+    const handleKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape' && !savingRef.current) onCloseRef.current() }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => { window.removeEventListener('keydown', handleKeyDown); previouslyFocused?.focus() }
+  }, [])
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    setError('')
+    if (mode === 'crear' && !idUsuario.trim()) { setError('Escribe el ID del usuario (debe existir en el padrón).'); return }
+    const numSent = SENTIMIENTO_OPCIONES.find(option => option.value === sentimiento)?.num ?? 0
+    setSaving(true)
+    try {
+      if (mode === 'crear') {
+        const body: Record<string, unknown> = {
+          id_usuario: idUsuario.trim(),
+          canal: canal.trim() || null,
+          tipo: tipo.trim() || null,
+          tema: tema.trim() || null,
+          idioma: idioma.trim() || null,
+          dispositivo: dispositivo.trim() || null,
+          texto: texto.trim() || null,
+          sentimiento: numSent,
+          reacciones_recibidas: Number(reacciones) || 0,
+        }
+        if (fecha) body.fecha_hora = fecha
+        await apiSend('/datos/interacciones', token, 'POST', body)
+        onSaved('Interacción creada.')
+      } else if (initial) {
+        const body: Record<string, unknown> = {
+          canal: canal.trim() || null,
+          tipo: tipo.trim() || null,
+          tema: tema.trim() || null,
+          idioma: idioma.trim() || null,
+          dispositivo: dispositivo.trim() || null,
+          reacciones_recibidas: Number(reacciones) || 0,
+        }
+        if (texto.trim()) body.texto = texto.trim()
+        if (fecha) body.fecha_hora = fecha
+        if (sentimiento !== initialBucket) body.sentimiento = numSent
+        await apiSend(`/datos/interacciones/${encodeURIComponent(String(initial.id_interaccion))}`, token, 'PUT', body)
+        onSaved('Interacción actualizada.')
+      }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'No se pudo guardar.')
+      setSaving(false)
+    }
+  }
+
+  const field = 'interaction-filter-control w-full'
+  return <div className="interaction-modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget && !saving) onClose() }}>
+    <section className="interaction-detail-panel" role="dialog" aria-modal="true" aria-labelledby="interaction-form-title">
+      <div className="interaction-detail-heading"><div><p className="text-xs font-semibold uppercase tracking-wider text-blue-300">{mode === 'crear' ? 'Nueva interacción' : 'Editar interacción'}</p><h2 id="interaction-form-title" className="mt-1 text-xl font-semibold text-white">{mode === 'crear' ? 'Registrar una conversación' : `Interacción ${initial?.id_interaccion ?? ''}`}</h2></div><button ref={closeRef} type="button" className="interaction-close" onClick={onClose} disabled={saving}>Cerrar</button></div>
+      <form onSubmit={submit} className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <label className="flex flex-col gap-1 text-xs text-slate-400 sm:col-span-2">Usuario (ID){mode === 'crear' && <span className="text-slate-500"> — debe existir; copia un ID de la tabla</span>}<input className={field} value={idUsuario} onChange={event => setIdUsuario(event.target.value)} disabled={mode === 'editar'} placeholder="p. ej. U-00042" /></label>
+        <label className="flex flex-col gap-1 text-xs text-slate-400">Canal<input className={field} list="sugef-canal" value={canal} onChange={event => setCanal(event.target.value)} placeholder="App, Web…" /></label>
+        <label className="flex flex-col gap-1 text-xs text-slate-400">Tipo<input className={field} list="sugef-tipo" value={tipo} onChange={event => setTipo(event.target.value)} placeholder="Mensaje, reacción…" /></label>
+        <label className="flex flex-col gap-1 text-xs text-slate-400">Tema<input className={field} list="sugef-tema" value={tema} onChange={event => setTema(event.target.value)} placeholder="Tema de la conversación" /></label>
+        <label className="flex flex-col gap-1 text-xs text-slate-400">Idioma<input className={field} list="sugef-idioma" value={idioma} onChange={event => setIdioma(event.target.value)} placeholder="Español…" /></label>
+        <label className="flex flex-col gap-1 text-xs text-slate-400">Dispositivo<select className={field} value={dispositivo} onChange={event => setDispositivo(event.target.value)}><option value="">Sin especificar</option>{deviceOptions.map(option => <option key={String(option.id_dispositivo)} value={option.nombre}>{option.nombre}</option>)}</select></label>
+        <label className="flex flex-col gap-1 text-xs text-slate-400">Ánimo (sentimiento)<select className={field} value={sentimiento} onChange={event => setSentimiento(event.target.value)}>{SENTIMIENTO_OPCIONES.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
+        <label className="flex flex-col gap-1 text-xs text-slate-400">Reacciones<input className={field} type="number" min={0} value={reacciones} onChange={event => setReacciones(event.target.value)} /></label>
+        <label className="flex flex-col gap-1 text-xs text-slate-400">Fecha y hora{mode === 'crear' && <span className="text-slate-500"> — vacío = ahora</span>}<input className={field} type="datetime-local" value={fecha} onChange={event => setFecha(event.target.value)} /></label>
+        <label className="flex flex-col gap-1 text-xs text-slate-400 sm:col-span-2">Texto (opcional)<textarea className={field} rows={2} value={texto} onChange={event => setTexto(event.target.value)} placeholder={mode === 'editar' ? 'Déjalo vacío para no cambiar el texto' : 'Contenido de la conversación'} /></label>
+        {error && <p role="alert" className="text-sm text-rose-300 sm:col-span-2">{error}</p>}
+        <div className="mt-1 flex justify-end gap-2 sm:col-span-2"><Button variant="ghost" onClick={onClose} disabled={saving}>Cancelar</Button><Button type="submit" disabled={saving}>{saving ? 'Guardando…' : mode === 'crear' ? 'Crear' : 'Guardar cambios'}</Button></div>
+      </form>
+      <datalist id="sugef-canal">{suggestions.canal.map(value => <option key={value} value={value} />)}</datalist>
+      <datalist id="sugef-tipo">{suggestions.tipo.map(value => <option key={value} value={value} />)}</datalist>
+      <datalist id="sugef-tema">{suggestions.tema.map(value => <option key={value} value={value} />)}</datalist>
+      <datalist id="sugef-idioma">{suggestions.idioma.map(value => <option key={value} value={value} />)}</datalist>
+    </section>
+  </div>
+}
+
+function ConfirmDeleteModal({ interaction, token, onClose, onDeleted }: { interaction: Interaction; token: string; onClose: () => void; onDeleted: (message: string) => void }) {
+  const [deleting, setDeleting] = useState(false)
+  const [error, setError] = useState('')
+  const closeRef = useRef<HTMLButtonElement>(null)
+  useEffect(() => { closeRef.current?.focus() }, [])
+  async function confirm() {
+    setError('')
+    setDeleting(true)
+    try {
+      await apiSend(`/datos/interacciones/${encodeURIComponent(String(interaction.id_interaccion))}`, token, 'DELETE')
+      onDeleted('Interacción eliminada.')
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'No se pudo eliminar.')
+      setDeleting(false)
+    }
+  }
+  return <div className="interaction-modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget && !deleting) onClose() }}>
+    <section className="interaction-detail-panel" role="alertdialog" aria-modal="true" aria-labelledby="confirm-delete-title" style={{ maxWidth: '28rem' }}>
+      <h2 id="confirm-delete-title" className="text-lg font-semibold text-white">Eliminar interacción</h2>
+      <p className="mt-2 text-sm text-slate-400">Se borrará la interacción <span className="font-code text-slate-200">{String(interaction.id_interaccion)}</span>{interaction.tema ? ` sobre «${interaction.tema}»` : ''}. Esta acción no se puede deshacer.</p>
+      {error && <p role="alert" className="mt-3 text-sm text-rose-300">{error}</p>}
+      <div className="mt-5 flex justify-end gap-2"><Button variant="ghost" onClick={onClose} disabled={deleting}>Cancelar</Button><button ref={closeRef} type="button" onClick={confirm} disabled={deleting} className="ui-button inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-rose-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-rose-500 disabled:cursor-not-allowed disabled:opacity-50">{deleting ? 'Eliminando…' : 'Eliminar'}</button></div>
+    </section>
+  </div>
+}
+
 function InteractionsSection({ token, format }: { token: string; format: Intl.NumberFormat }) {
   const [devices, setDevices] = useState<DeviceOption[]>([])
   const [rows, setRows] = useState<Interaction[]>([])
@@ -225,6 +379,26 @@ function InteractionsSection({ token, format }: { token: string; format: Intl.Nu
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [selectedUser, setSelectedUser] = useState<string | null>(null)
+  const [reloadKey, setReloadKey] = useState(0)
+  const [formOpen, setFormOpen] = useState(false)
+  const [formMode, setFormMode] = useState<'crear' | 'editar'>('crear')
+  const [formInitial, setFormInitial] = useState<Interaction | null>(null)
+  const [pendingDelete, setPendingDelete] = useState<Interaction | null>(null)
+  const [note, setNote] = useState('')
+  const suggestions = useMemo(() => ({
+    canal: Array.from(new Set(rows.map(row => row.canal).filter(Boolean))),
+    tipo: Array.from(new Set(rows.map(row => row.tipo).filter(Boolean))),
+    tema: Array.from(new Set(rows.map(row => row.tema).filter(Boolean))),
+    idioma: Array.from(new Set(rows.map(row => row.idioma).filter(Boolean))),
+  }), [rows])
+  useEffect(() => {
+    if (!note) return
+    const timer = window.setTimeout(() => setNote(''), 4000)
+    return () => window.clearTimeout(timer)
+  }, [note])
+  function openCreate() { setFormMode('crear'); setFormInitial(null); setFormOpen(true) }
+  function openEdit(item: Interaction) { setFormMode('editar'); setFormInitial(item); setFormOpen(true) }
+  function handleSaved(message: string) { setFormOpen(false); setPendingDelete(null); setReloadKey(key => key + 1); setNote(message) }
 
   useEffect(() => {
     let active = true
@@ -254,7 +428,7 @@ function InteractionsSection({ token, format }: { token: string; format: Intl.Nu
       .catch(reason => { if (active) { setRows([]); setError(reason instanceof Error ? reason.message : 'No se pudieron cargar las interacciones.') } })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [token, device, sentiment, debouncedTopic, from, to])
+  }, [token, device, sentiment, debouncedTopic, from, to, reloadKey])
 
   function clearFilters() {
     setDevice('')
@@ -299,7 +473,7 @@ function InteractionsSection({ token, format }: { token: string; format: Intl.Nu
     <Card className="data-table-card overflow-hidden">
       <div className="interaction-card-heading flex items-center justify-between gap-3 px-5 py-4 sm:px-6">
         <div><h2 className="text-sm font-semibold text-slate-100">Últimas interacciones</h2><p className="mt-1 text-xs text-slate-500">Filtra las interacciones y selecciona una fila para ver el perfil</p></div>
-        <Badge>{loading ? 'Cargando' : `${rows.length} interacciones`}</Badge>
+        <div className="flex items-center gap-2"><Badge>{loading ? 'Cargando' : `${rows.length} interacciones`}</Badge><Button onClick={openCreate} ariaLabel="Nueva interacción"><Plus size={16} />Nueva</Button></div>
       </div>
       <QuickQuestionRow label="Atajos:" items={[
         { text: 'Todas', active: !device && !sentiment && !topic && !from && !to, onClick: () => applyQuickFilter({}) },
@@ -316,12 +490,15 @@ function InteractionsSection({ token, format }: { token: string; format: Intl.Nu
         <label>Hasta<input className={inputClass} type="date" value={to} onChange={event => setTo(event.target.value)} /></label>
         <div className="interaction-filter-actions"><Button variant="ghost" onClick={clearFilters}>Limpiar</Button><Button onClick={exportCsv} disabled={!rows.length}>Exportar CSV</Button></div>
       </div>
+      {note && <p role="status" className="px-5 py-2 text-sm text-emerald-300">{note}</p>}
       {error && <p role="alert" className="px-5 py-3 text-sm text-red-300">{error}</p>}
-      <div className="table-scroll overflow-x-auto"><table className="w-full min-w-[780px] border-collapse text-left text-sm"><thead className="border-y border-slate-800 bg-slate-900/40 text-xs text-slate-500"><tr>{['Fecha', 'Usuario', 'Canal', 'Tema', 'Dispositivo', 'Sentimiento', 'Reacciones'].map(item => <th key={item} className="px-5 py-3 font-medium">{item}</th>)}</tr></thead><tbody className="divide-y divide-slate-800/70">{rows.map(item => <tr key={item.id_interaccion} tabIndex={0} onClick={() => openUser(item.id_usuario)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openUser(item.id_usuario) } }} aria-label={`Ver perfil de usuario ${item.id_usuario}`} className="interaction-row"><td className="whitespace-nowrap px-5 py-3.5 font-code text-xs text-slate-400">{item.fecha_hora ? new Date(item.fecha_hora).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' }) : '—'}</td><td className="px-5 py-3.5 text-slate-300">{item.id_usuario}</td><td className="px-5 py-3.5"><Badge tone="slate">{item.canal}</Badge></td><td className="px-5 py-3.5 text-slate-300">{item.tema}</td><td className="px-5 py-3.5 text-slate-400">{item.dispositivo ?? '—'}</td><td className={`px-5 py-3.5 font-code text-xs ${item.sentimiento >= 0 ? 'text-emerald-400' : 'text-amber-400'}`}>{item.sentimiento.toFixed(3)}</td><td className="px-5 py-3.5 font-code text-xs text-slate-400">{format.format(item.reacciones_recibidas)}</td></tr>)}</tbody></table>
+      <div className="table-scroll overflow-x-auto"><table className="w-full min-w-[880px] border-collapse text-left text-sm"><thead className="border-y border-slate-800 bg-slate-900/40 text-xs text-slate-500"><tr>{['Fecha', 'Usuario', 'Canal', 'Tema', 'Dispositivo', 'Sentimiento', 'Reacciones', 'Acciones'].map(item => <th key={item} className="px-5 py-3 font-medium">{item}</th>)}</tr></thead><tbody className="divide-y divide-slate-800/70">{rows.map(item => <tr key={item.id_interaccion} tabIndex={0} onClick={() => openUser(item.id_usuario)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openUser(item.id_usuario) } }} aria-label={`Ver perfil de usuario ${item.id_usuario}`} className="interaction-row"><td className="whitespace-nowrap px-5 py-3.5 font-code text-xs text-slate-400">{item.fecha_hora ? new Date(item.fecha_hora).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' }) : '—'}</td><td className="px-5 py-3.5 text-slate-300">{item.id_usuario}</td><td className="px-5 py-3.5"><Badge tone="slate">{item.canal}</Badge></td><td className="px-5 py-3.5 text-slate-300">{item.tema}</td><td className="px-5 py-3.5 text-slate-400">{item.dispositivo ?? '—'}</td><td className={`px-5 py-3.5 font-code text-xs ${item.sentimiento >= 0 ? 'text-emerald-400' : 'text-amber-400'}`}>{item.sentimiento.toFixed(3)}</td><td className="px-5 py-3.5 font-code text-xs text-slate-400">{format.format(item.reacciones_recibidas)}</td><td className="px-5 py-3.5"><div className="flex items-center gap-1.5"><button type="button" onClick={event => { event.stopPropagation(); openEdit(item) }} aria-label={`Editar interacción ${item.id_interaccion}`} className="rounded-md border border-slate-700 p-1.5 text-slate-300 transition-colors hover:border-blue-400 hover:text-blue-300"><Pencil size={14} /></button><button type="button" onClick={event => { event.stopPropagation(); setPendingDelete(item) }} aria-label={`Eliminar interacción ${item.id_interaccion}`} className="rounded-md border border-slate-700 p-1.5 text-slate-300 transition-colors hover:border-rose-400 hover:text-rose-300"><Trash2 size={14} /></button></div></td></tr>)}</tbody></table>
         {!loading && !error && rows.length === 0 && <div className="px-5 py-10 text-center text-sm text-slate-400">Sin resultados</div>}
         {loading && <div role="status" className="px-5 py-5 text-center text-sm text-slate-500">Cargando interacciones…</div>}
       </div>
     </Card>
+    {formOpen && <InteractionFormModal token={token} mode={formMode} initial={formInitial} deviceOptions={devices} suggestions={suggestions} onClose={() => setFormOpen(false)} onSaved={handleSaved} />}
+    {pendingDelete && <ConfirmDeleteModal interaction={pendingDelete} token={token} onClose={() => setPendingDelete(null)} onDeleted={handleSaved} />}
     {selectedUser && <UserProfileModal userId={selectedUser} token={token} onClose={() => setSelectedUser(null)} />}
   </>
 }
@@ -338,17 +515,18 @@ function RetentionSection({ token, statuses, format }: { token: string; statuses
   const [error, setError] = useState('')
   const [selectedUser, setSelectedUser] = useState<string | null>(null)
   const retention = useMemo(() => computeRetention(statuses), [statuses])
+  const [grupo, setGrupo] = useState<'activo' | 'en_riesgo' | 'inactivo'>('en_riesgo')
 
   useEffect(() => {
     let active = true
     setLoading(true)
     setError('')
-    apiFetch<{ datos: UsuarioRow[] }>('/datos/usuarios?estatus=en_riesgo&orden=ultima_actividad&limit=100', token)
+    apiFetch<{ datos: UsuarioRow[] }>(`/datos/usuarios?estatus=${grupo}&orden=ultima_actividad&limit=100`, token)
       .then(result => { if (active) setRows(result.datos) })
-      .catch(reason => { if (active) { setRows([]); setError(reason instanceof Error ? reason.message : 'No se pudieron cargar los usuarios en riesgo.') } })
+      .catch(reason => { if (active) { setRows([]); setError(reason instanceof Error ? reason.message : 'No se pudieron cargar los usuarios.') } })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [token])
+  }, [token, grupo])
 
   const pills = [
     { key: 'activo', label: 'Activos', value: retention.activo, tone: 'emerald' as const, hint: 'Participan con regularidad' },
@@ -357,21 +535,21 @@ function RetentionSection({ token, statuses, format }: { token: string; statuses
   ]
 
   return <div className="retention-section space-y-4">
-    <div className="dashboard-intro mb-1"><p className="section-eyebrow text-sm text-blue-300">COMMUNITY 360 <span aria-hidden="true">/</span> RETENCIÓN</p><h2 className="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-3xl">¿Quién está por irse?</h2><p className="mt-2 text-sm text-slate-400">Reparto de usuarios por estatus y lista de quienes están en riesgo, para reengancharlos.</p></div>
+    <div className="dashboard-intro mb-1"><p className="section-eyebrow text-sm text-blue-300">COMMUNITY 360 <span aria-hidden="true">/</span> RETENCIÓN</p><h2 className="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-3xl">¿Quién está por irse?</h2><p className="mt-2 text-sm text-slate-400">Toca un grupo para ver su lista. Útil para reenganchar a quienes están por irse.</p></div>
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-      {pills.map(pill => <Card key={pill.key} className={`reveal-card border p-5 ${RETENTION_TONES[pill.tone]}`}><p className="text-sm font-medium opacity-90">{pill.label}</p><p className="mt-3 font-code text-3xl font-semibold tracking-tight text-white">{format.format(pill.value)}</p><p className="mt-2 text-xs opacity-80">{pill.hint}</p></Card>)}
+      {pills.map(pill => <button key={pill.key} type="button" onClick={() => setGrupo(pill.key as 'activo' | 'en_riesgo' | 'inactivo')} aria-pressed={grupo === pill.key} className={`reveal-card rounded-2xl border p-5 text-left transition-all ${RETENTION_TONES[pill.tone]} ${grupo === pill.key ? 'ring-2 ring-white/40' : 'opacity-75 hover:opacity-100'}`}><p className="text-sm font-medium opacity-90">{pill.label}</p><p className="mt-3 font-code text-3xl font-semibold tracking-tight text-white">{format.format(pill.value)}</p><p className="mt-2 text-xs opacity-80">{pill.hint}</p></button>)}
     </div>
     {error && <div role="alert" className="rounded-lg border border-red-500/30 bg-red-950/30 px-4 py-3 text-sm text-red-200">{error}</div>}
     <Card className="data-table-card overflow-hidden">
       <div className="interaction-card-heading flex items-center justify-between gap-3 px-5 py-4 sm:px-6">
-        <div><h3 className="text-sm font-semibold text-slate-100">Usuarios en riesgo</h3><p className="mt-1 text-xs text-slate-500">Ordenados por ausencia (los que llevan más tiempo sin actividad, primero). Selecciona una fila para ver el perfil.</p></div>
+        <div><h3 className="text-sm font-semibold text-slate-100">Usuarios · {pills.find(pill => pill.key === grupo)?.label ?? ''}</h3><p className="mt-1 text-xs text-slate-500">Ordenados por ausencia (los que llevan más tiempo sin actividad, primero). Selecciona una fila para ver el perfil.</p></div>
         <Badge tone="amber">{loading ? 'Cargando' : `${rows.length} usuarios`}</Badge>
       </div>
       <div className="table-scroll overflow-x-auto"><table className="w-full min-w-[720px] border-collapse text-left text-sm"><thead className="border-y border-slate-800 bg-slate-900/40 text-xs text-slate-500"><tr>{['Usuario', 'Última actividad', 'Rango de edad', 'Interés', 'Plataforma'].map(item => <th key={item} className="px-5 py-3 font-medium">{item}</th>)}</tr></thead><tbody className="divide-y divide-slate-800/70">{rows.map(item => {
         const ultima = formatUltimaActividad(item.ultima_actividad)
         return <tr key={item.id_usuario} tabIndex={0} onClick={() => setSelectedUser(item.id_usuario)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setSelectedUser(item.id_usuario) } }} aria-label={`Ver perfil de ${item.alias || item.id_usuario}`} className="interaction-row"><td className="px-5 py-3.5 text-slate-200">{item.alias || item.id_usuario}</td><td className="whitespace-nowrap px-5 py-3.5 text-slate-400"><span className="font-code text-xs text-slate-300">{ultima.label}</span>{ultima.days !== null && <span className="ml-2 text-xs text-slate-500">hace {ultima.days} d</span>}</td><td className="px-5 py-3.5 text-slate-400">{item.rango_edad || '—'}</td><td className="px-5 py-3.5 text-slate-400">{item.interes_principal || '—'}</td><td className="px-5 py-3.5 text-slate-400">{item.plataforma_principal || '—'}</td></tr>
       })}</tbody></table>
-        {!loading && !error && rows.length === 0 && <div className="px-5 py-10 text-center text-sm text-slate-400">No hay usuarios en riesgo.</div>}
+        {!loading && !error && rows.length === 0 && <div className="px-5 py-10 text-center text-sm text-slate-400">No hay usuarios en este grupo.</div>}
         {loading && <div role="status" className="px-5 py-5 text-center text-sm text-slate-500">Cargando usuarios…</div>}
       </div>
     </Card>
