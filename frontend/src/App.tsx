@@ -564,6 +564,7 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
   const [lastUpdate, setLastUpdate] = useState<Date | null>(null)
   const [connected, setConnected] = useState(false)
   const [reload, setReload] = useState(0)
+  const [waking, setWaking] = useState(false)
   const [splashMounted, setSplashMounted] = useState(true)
   const [splashExiting, setSplashExiting] = useState(false)
   const [activeSection, setActiveSection] = useState<'resumen' | 'graficas' | 'tiempo-real' | 'interacciones' | 'explorar' | 'retencion'>('resumen')
@@ -588,21 +589,43 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
 
   useEffect(() => {
     let active = true
+    let timer: number | undefined
+    let attempt = 0
+    const MAX_REINTENTOS = 10 // ~50 s: cubre el arranque en frío del servidor gratuito de Render
     setError('')
-    Promise.all([
-      apiFetch<Kpis>('/dashboard/kpis', token),
-      apiFetch<{ datos: { nombre: string; total: number }[] }>('/dashboard/interacciones-por-dispositivo', token),
-      apiFetch<{ datos: { pais: string; total: number }[] }>('/dashboard/usuarios-por-pais', token),
-      apiFetch<{ datos: { fecha: string; total: number }[] }>('/dashboard/interacciones-por-fecha', token),
-      apiFetch<{ datos: Interaction[] }>('/datos/interacciones?limit=10', token),
-      apiFetch<{ datos: SentimientoRow[] }>('/dashboard/sentimiento-distribucion', token),
-      apiFetch<{ datos: TemaRow[] }>('/dashboard/interacciones-por-tema', token),
-      apiFetch<{ datos: EdadRow[] }>('/dashboard/usuarios-por-edad', token),
-      apiFetch<{ datos: EstatusRow[] }>('/dashboard/usuarios-por-estatus', token),
-    ]).then(([kpis, devices, countries, dates, interactions, sentiment, topics, ages, statuses]) => {
-      if (active) setData({ kpis, devices: devices.datos, countries: countries.datos.slice(0, 10), dates: dates.datos, interactions: interactions.datos, sentiment: sentiment.datos, topics: topics.datos.slice(0, 10), ages: ages.datos, statuses: statuses.datos })
-    }).catch(reason => { if (active) setError(reason instanceof Error ? reason.message : 'No se pudieron cargar los datos.') })
-    return () => { active = false }
+    setWaking(false)
+    async function cargar() {
+      try {
+        const [kpis, devices, countries, dates, interactions, sentiment, topics, ages, statuses] = await Promise.all([
+          apiFetch<Kpis>('/dashboard/kpis', token),
+          apiFetch<{ datos: { nombre: string; total: number }[] }>('/dashboard/interacciones-por-dispositivo', token),
+          apiFetch<{ datos: { pais: string; total: number }[] }>('/dashboard/usuarios-por-pais', token),
+          apiFetch<{ datos: { fecha: string; total: number }[] }>('/dashboard/interacciones-por-fecha', token),
+          apiFetch<{ datos: Interaction[] }>('/datos/interacciones?limit=10', token),
+          apiFetch<{ datos: SentimientoRow[] }>('/dashboard/sentimiento-distribucion', token),
+          apiFetch<{ datos: TemaRow[] }>('/dashboard/interacciones-por-tema', token),
+          apiFetch<{ datos: EdadRow[] }>('/dashboard/usuarios-por-edad', token),
+          apiFetch<{ datos: EstatusRow[] }>('/dashboard/usuarios-por-estatus', token),
+        ])
+        if (!active) return
+        setData({ kpis, devices: devices.datos, countries: countries.datos.slice(0, 10), dates: dates.datos, interactions: interactions.datos, sentiment: sentiment.datos, topics: topics.datos.slice(0, 10), ages: ages.datos, statuses: statuses.datos })
+        setWaking(false)
+        setError('')
+      } catch (reason) {
+        if (!active) return
+        // Si es error de red (servidor despertando), reintentar solo sin mostrar el error.
+        if ((reason as { code?: string })?.code === 'NETWORK' && attempt < MAX_REINTENTOS) {
+          attempt += 1
+          setWaking(true)
+          timer = window.setTimeout(cargar, 5000)
+          return
+        }
+        setWaking(false)
+        setError(reason instanceof Error ? reason.message : 'No se pudieron cargar los datos.')
+      }
+    }
+    cargar()
+    return () => { active = false; if (timer) window.clearTimeout(timer) }
   }, [token, reload])
 
   useEffect(() => {
@@ -655,7 +678,7 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
     {!error && splashMounted && <div className={`dashboard-splash ${splashExiting ? 'dashboard-splash-exit' : ''}`} role="status" aria-live="polite">
       <div className="splash-brand"><div className="splash-logo"><Activity size={30} /></div><p>COMMUNITY <span>360</span></p></div>
       <div className="splash-progress" aria-hidden="true"><span /></div>
-      <p className="splash-caption">Cargando panel...</p>
+      <p className="splash-caption">{waking ? 'El servidor está despertando… la primera carga puede tardar hasta un minuto.' : 'Cargando panel...'}</p>
     </div>}
     <a href="#dashboard-main" className="skip-link">Saltar al contenido principal</a>
     <main id="dashboard-main" tabIndex={-1} className="dashboard-shell min-h-screen">

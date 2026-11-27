@@ -55,14 +55,24 @@ export type LiveEvent = {
 }
 
 export async function apiFetch<T>(path: string, token: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${API_URL}${path}`, {
-    ...init,
-    headers: {
-      ...(init?.headers ?? {}),
-      Authorization: `Bearer ${token}`,
-      ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
-    },
-  })
+  let response: Response
+  try {
+    response = await fetch(`${API_URL}${path}`, {
+      ...init,
+      headers: {
+        ...(init?.headers ?? {}),
+        Authorization: `Bearer ${token}`,
+        ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+      },
+    })
+  } catch {
+    // Error de red (no de la API): el servidor gratuito de Render se duerme tras unos
+    // minutos y tarda en despertar, o no hay conexión. Lo marcamos con code='NETWORK'
+    // para que el tablero reintente solo, en vez de mostrar el crudo "Failed to fetch".
+    const err = new Error('El servidor está iniciando. Espera unos segundos…') as Error & { code?: string }
+    err.code = 'NETWORK'
+    throw err
+  }
   if (response.status === 401) {
     window.dispatchEvent(new Event('auth:expired'))
     throw new Error('La sesión expiró. Inicia sesión de nuevo.')
