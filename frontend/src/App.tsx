@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
 import { Activity, AlertTriangle, ArrowRight, ArrowUpRight, BarChart3, Home, LockKeyhole, LogOut, MessageSquareText, Pencil, Plus, ShieldAlert, SlidersHorizontal, Trash2, TrendingDown, TrendingUp, Users, Wifi, WifiOff } from 'lucide-react'
-import { API_URL, apiFetch, apiSend, type EdadRow, type EstatusRow, type Interaction, type Kpis, type SentimientoRow, type TemaRow, type UsuarioRow, WS_URL } from './lib/api'
-import { Badge, Button, Card, ChartSkeleton, QuickQuestionRow, type DashboardPayload, type DeviceOption } from './shared'
+import { API_URL, apiFetch, apiSend, type EstatusRow, type Interaction, type Kpis, type SentimientoRow, type UsuarioRow, WS_URL } from './lib/api'
+import { Badge, Button, Card, ChartSkeleton, QuickQuestionRow, type DashboardPayload, type ChartPayload, type DeviceOption } from './shared'
 
 // --- Cálculos de las 3 señales del Resumen (puros, se derivan de los datos ya cargados) ---
 const DAY_MS = 86_400_000
@@ -68,6 +68,13 @@ function Login({ onLogin }: { onLogin: (token: string) => void }) {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    // Render puede arrancar mientras el usuario llena el formulario.
+    void fetch(`${API_URL}/health`, { cache: 'no-store', signal: controller.signal }).catch(() => {})
+    return () => controller.abort()
+  }, [])
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -509,12 +516,12 @@ const RETENTION_TONES = {
   rose: 'border-rose-500/25 bg-rose-500/5 text-rose-300',
 } as const
 
-function RetentionSection({ token, statuses, format }: { token: string; statuses: EstatusRow[]; format: Intl.NumberFormat }) {
+function RetentionSection({ token, statuses, format }: { token: string; statuses: EstatusRow[] | null; format: Intl.NumberFormat }) {
   const [rows, setRows] = useState<UsuarioRow[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [selectedUser, setSelectedUser] = useState<string | null>(null)
-  const retention = useMemo(() => computeRetention(statuses), [statuses])
+  const retention = useMemo(() => statuses && computeRetention(statuses), [statuses])
   const [grupo, setGrupo] = useState<'activo' | 'en_riesgo' | 'inactivo'>('en_riesgo')
 
   useEffect(() => {
@@ -529,22 +536,22 @@ function RetentionSection({ token, statuses, format }: { token: string; statuses
   }, [token, grupo])
 
   const pills = [
-    { key: 'activo', label: 'Activos', value: retention.activo, tone: 'emerald' as const, hint: 'Participan con regularidad' },
-    { key: 'en_riesgo', label: 'En riesgo', value: retention.enRiesgo, tone: 'amber' as const, hint: 'Podrían abandonar la comunidad' },
-    { key: 'inactivo', label: 'Inactivos', value: retention.inactivo, tone: 'rose' as const, hint: 'Sin actividad reciente' },
+    { key: 'activo', label: 'Activos', value: retention?.activo, tone: 'emerald' as const, hint: 'Participan con regularidad' },
+    { key: 'en_riesgo', label: 'En riesgo', value: retention?.enRiesgo, tone: 'amber' as const, hint: 'Podrían abandonar la comunidad' },
+    { key: 'inactivo', label: 'Inactivos', value: retention?.inactivo, tone: 'rose' as const, hint: 'Sin actividad reciente' },
   ]
-  const grupoTotal = pills.find(pill => pill.key === grupo)?.value ?? rows.length
+  const grupoTotal = pills.find(pill => pill.key === grupo)?.value
 
   return <div className="retention-section space-y-4">
     <div className="dashboard-intro mb-1"><p className="section-eyebrow text-sm text-blue-300">COMMUNITY 360 <span aria-hidden="true">/</span> RETENCIÓN</p><h2 className="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-3xl">¿Quién está por irse?</h2><p className="mt-2 text-sm text-slate-400">Toca un grupo para ver su lista. Útil para reenganchar a quienes están por irse.</p></div>
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-      {pills.map(pill => <button key={pill.key} type="button" onClick={() => setGrupo(pill.key as 'activo' | 'en_riesgo' | 'inactivo')} aria-pressed={grupo === pill.key} className={`reveal-card rounded-2xl border p-5 text-left transition-all ${RETENTION_TONES[pill.tone]} ${grupo === pill.key ? 'ring-2 ring-white/40' : 'opacity-75 hover:opacity-100'}`}><p className="text-sm font-medium opacity-90">{pill.label}</p><p className="mt-3 font-code text-3xl font-semibold tracking-tight text-white">{format.format(pill.value)}</p><p className="mt-2 text-xs opacity-80">{pill.hint}</p></button>)}
+      {pills.map(pill => <button key={pill.key} type="button" onClick={() => setGrupo(pill.key as 'activo' | 'en_riesgo' | 'inactivo')} aria-pressed={grupo === pill.key} className={`reveal-card rounded-2xl border p-5 text-left transition-all ${RETENTION_TONES[pill.tone]} ${grupo === pill.key ? 'ring-2 ring-white/40' : 'opacity-75 hover:opacity-100'}`}><p className="text-sm font-medium opacity-90">{pill.label}</p><p className="mt-3 font-code text-3xl font-semibold tracking-tight text-white">{pill.value === undefined ? '—' : format.format(pill.value)}</p><p className="mt-2 text-xs opacity-80">{pill.hint}</p></button>)}
     </div>
     {error && <div role="alert" className="rounded-lg border border-red-500/30 bg-red-950/30 px-4 py-3 text-sm text-red-200">{error}</div>}
     <Card className="data-table-card overflow-hidden">
       <div className="interaction-card-heading flex items-center justify-between gap-3 px-5 py-4 sm:px-6">
-        <div><h3 className="text-sm font-semibold text-slate-100">Usuarios · {pills.find(pill => pill.key === grupo)?.label ?? ''}</h3><p className="mt-1 text-xs text-slate-500">Ordenados por ausencia (los que llevan más tiempo sin actividad, primero). {!loading && !error && `Se muestran ${rows.length} de ${format.format(grupoTotal)}.`} Selecciona una fila para ver el perfil.</p></div>
-        <Badge tone="amber">{loading ? 'Cargando' : `${format.format(grupoTotal)} usuarios`}</Badge>
+        <div><h3 className="text-sm font-semibold text-slate-100">Usuarios · {pills.find(pill => pill.key === grupo)?.label ?? ''}</h3><p className="mt-1 text-xs text-slate-500">Ordenados por ausencia (los que llevan más tiempo sin actividad, primero). {!loading && !error && `Se muestran ${rows.length}${grupoTotal === undefined ? '' : ` de ${format.format(grupoTotal)}`}.`} Selecciona una fila para ver el perfil.</p></div>
+        <Badge tone="amber">{loading ? 'Cargando' : grupoTotal === undefined ? `${rows.length} mostrados` : `${format.format(grupoTotal)} usuarios`}</Badge>
       </div>
       <div className="table-scroll overflow-x-auto"><table className="w-full min-w-[720px] border-collapse text-left text-sm"><thead className="border-y border-slate-800 bg-slate-900/40 text-xs text-slate-500"><tr>{['Usuario', 'Última actividad', 'Rango de edad', 'Interés', 'Plataforma'].map(item => <th key={item} className="px-5 py-3 font-medium">{item}</th>)}</tr></thead><tbody className="divide-y divide-slate-800/70">{rows.map(item => {
         const ultima = formatUltimaActividad(item.ultima_actividad)
@@ -565,21 +572,15 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
   const [connected, setConnected] = useState(false)
   const [reload, setReload] = useState(0)
   const [waking, setWaking] = useState(false)
-  const [splashMounted, setSplashMounted] = useState(true)
-  const [splashExiting, setSplashExiting] = useState(false)
+  const [chartRequested, setChartRequested] = useState(false)
+  const [charts, setCharts] = useState<ChartPayload | null>(null)
+  const [chartError, setChartError] = useState('')
+  const [chartReload, setChartReload] = useState(0)
   const [activeSection, setActiveSection] = useState<'resumen' | 'graficas' | 'tiempo-real' | 'interacciones' | 'explorar' | 'retencion'>('resumen')
   const retries = useRef(0)
   const countUpPlayed = useRef<Record<string, { current: boolean }>>({})
   const reducedMotion = useReducedMotion()
   const metricRef = (name: string) => countUpPlayed.current[name] ?? (countUpPlayed.current[name] = { current: false })
-
-  useEffect(() => {
-    if (!data && !error) return
-    if (reducedMotion || error) { setSplashMounted(false); return }
-    setSplashExiting(true)
-    const timer = window.setTimeout(() => setSplashMounted(false), 650)
-    return () => window.clearTimeout(timer)
-  }, [Boolean(data), error, reducedMotion])
 
   useEffect(() => {
     const logout = () => onLogout()
@@ -588,45 +589,59 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
   }, [onLogout])
 
   useEffect(() => {
-    let active = true
+    const controller = new AbortController()
     let timer: number | undefined
-    let attempt = 0
-    const MAX_REINTENTOS = 10 // ~50 s: cubre el arranque en frío del servidor gratuito de Render
+    const start = Date.now()
     setError('')
     setWaking(false)
+
     async function cargar() {
       try {
-        const [kpis, devices, countries, dates, interactions, sentiment, topics, ages, statuses] = await Promise.all([
-          apiFetch<Kpis>('/dashboard/kpis', token),
-          apiFetch<{ datos: { nombre: string; total: number }[] }>('/dashboard/interacciones-por-dispositivo', token),
-          apiFetch<{ datos: { pais: string; total: number }[] }>('/dashboard/usuarios-por-pais', token),
-          apiFetch<{ datos: { fecha: string; total: number }[] }>('/dashboard/interacciones-por-fecha', token),
-          apiFetch<{ datos: Interaction[] }>('/datos/interacciones?limit=10', token),
-          apiFetch<{ datos: SentimientoRow[] }>('/dashboard/sentimiento-distribucion', token),
-          apiFetch<{ datos: TemaRow[] }>('/dashboard/interacciones-por-tema', token),
-          apiFetch<{ datos: EdadRow[] }>('/dashboard/usuarios-por-edad', token),
-          apiFetch<{ datos: EstatusRow[] }>('/dashboard/usuarios-por-estatus', token),
+        const init = { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]) }
+        const [kpis, dates, sentiment, statuses] = await Promise.all([
+          apiFetch<Kpis>('/dashboard/kpis', token, init),
+          apiFetch<{ datos: { fecha: string; total: number }[] }>('/dashboard/interacciones-por-fecha', token, init),
+          apiFetch<{ datos: SentimientoRow[] }>('/dashboard/sentimiento-distribucion', token, init),
+          apiFetch<{ datos: EstatusRow[] }>('/dashboard/usuarios-por-estatus', token, init),
         ])
-        if (!active) return
-        setData({ kpis, devices: devices.datos, countries: countries.datos.slice(0, 10), dates: dates.datos, interactions: interactions.datos, sentiment: sentiment.datos, topics: topics.datos.slice(0, 10), ages: ages.datos, statuses: statuses.datos })
+        if (controller.signal.aborted) return
+        setData({ kpis, dates: dates.datos, sentiment: sentiment.datos, statuses: statuses.datos })
         setWaking(false)
-        setError('')
       } catch (reason) {
-        if (!active) return
-        // Si es error de red (servidor despertando), reintentar solo sin mostrar el error.
-        if ((reason as { code?: string })?.code === 'NETWORK' && attempt < MAX_REINTENTOS) {
-          attempt += 1
+        if (controller.signal.aborted) return
+        if ((reason as { code?: string })?.code === 'NETWORK' && Date.now() - start < 60_000) {
           setWaking(true)
-          timer = window.setTimeout(cargar, 5000)
+          timer = window.setTimeout(cargar, 2500)
           return
         }
         setWaking(false)
         setError(reason instanceof Error ? reason.message : 'No se pudieron cargar los datos.')
       }
     }
-    cargar()
-    return () => { active = false; if (timer) window.clearTimeout(timer) }
+    void cargar()
+    return () => { controller.abort(); window.clearTimeout(timer) }
   }, [token, reload])
+
+  const summaryReady = data !== null
+  useEffect(() => {
+    if (!chartRequested || !summaryReady) return
+    const controller = new AbortController()
+    const init = { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]) }
+    setChartError('')
+    void Promise.all([
+      apiFetch<{ datos: ChartPayload['devices'] }>('/dashboard/interacciones-por-dispositivo', token, init),
+      apiFetch<{ datos: ChartPayload['countries'] }>('/dashboard/usuarios-por-pais', token, init),
+      apiFetch<{ datos: ChartPayload['topics'] }>('/dashboard/interacciones-por-tema', token, init),
+      apiFetch<{ datos: ChartPayload['ages'] }>('/dashboard/usuarios-por-edad', token, init),
+    ]).then(([devices, countries, topics, ages]) => {
+      if (controller.signal.aborted) return
+      setCharts({ devices: devices.datos, countries: countries.datos.slice(0, 10), topics: topics.datos.slice(0, 10), ages: ages.datos })
+    }).catch(reason => {
+      if (controller.signal.aborted) return
+      setChartError(reason instanceof Error ? reason.message : 'No se pudieron cargar las gráficas.')
+    })
+    return () => controller.abort()
+  }, [token, chartRequested, summaryReady, reload, chartReload])
 
   useEffect(() => {
     let socket: WebSocket | null = null
@@ -637,15 +652,19 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
       socket = new WebSocket(`${WS_URL}/ws/metricas?token=${encodeURIComponent(token)}`)
       socket.onopen = () => { if (active) { setConnected(true); retries.current = 0 } }
       socket.onmessage = event => {
+        if (!active) return
         try {
           const message = JSON.parse(event.data) as { tipo: string; datos?: Kpis }
           if (message.tipo === 'kpis' && message.datos) { setData(current => current ? { ...current, kpis: message.datos! } : current); setLastUpdate(new Date()) }
         } catch { /* Ignore malformed frames and keep the live channel open. */ }
       }
       socket.onclose = event => {
+        if (!active) return
         setConnected(false)
-        if (active && event.code === 1008) { onLogout(); return }
-        if (active) { const wait = Math.min(1000 * 2 ** retries.current, 12000); retries.current += 1; timer = window.setTimeout(connect, wait) }
+        if (event.code === 1008) { onLogout(); return }
+        const wait = Math.min(1000 * 2 ** retries.current, 12000)
+        retries.current += 1
+        timer = window.setTimeout(connect, wait)
       }
       socket.onerror = () => socket?.close()
     }
@@ -675,11 +694,6 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
     <ChartSkeleton title="Usuarios por rango de edad" hint="Distribución de usuarios registrados" order={11} reducedMotion={reducedMotion} />
   </>
   return <>
-    {!error && splashMounted && <div className={`dashboard-splash ${splashExiting ? 'dashboard-splash-exit' : ''}`} role="status" aria-live="polite">
-      <div className="splash-brand"><div className="splash-logo"><Activity size={30} /></div><p>COMMUNITY <span>360</span></p></div>
-      <div className="splash-progress" aria-hidden="true"><span /></div>
-      <p className="splash-caption">{waking ? 'El servidor está despertando… la primera carga puede tardar hasta un minuto.' : 'Cargando panel...'}</p>
-    </div>}
     <a href="#dashboard-main" className="skip-link">Saltar al contenido principal</a>
     <main id="dashboard-main" tabIndex={-1} className="dashboard-shell min-h-screen">
     <header className="dashboard-header sticky top-0 z-10 border-b border-slate-800/90 bg-[#080d18]/90 backdrop-blur-xl">
@@ -692,13 +706,14 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
     <aside className="dashboard-sidebar" aria-label="Navegación principal">
       <p className="sidebar-label">Panel</p>
       <nav className="section-nav">
-        {sections.map(({ id, label, icon: Icon }) => <button key={id} type="button" onClick={() => setActiveSection(id)} aria-current={activeSection === id ? 'page' : undefined} className={`section-nav-item ${activeSection === id ? 'section-nav-active' : ''}`}><Icon size={18} strokeWidth={1.8} /><span>{label}</span></button>)}
+        {sections.map(({ id, label, icon: Icon }) => <button key={id} type="button" onClick={() => { if (id === 'graficas') setChartRequested(true); setActiveSection(id) }} aria-current={activeSection === id ? 'page' : undefined} className={`section-nav-item ${activeSection === id ? 'section-nav-active' : ''}`}><Icon size={18} strokeWidth={1.8} /><span>{label}</span></button>)}
       </nav>
       <div className="sidebar-status"><span className={`live-indicator h-2 w-2 rounded-full ${connected ? 'bg-emerald-400' : 'bg-slate-600'}`} /><span>{connected ? 'Conexión activa' : 'Reconectando'}</span></div>
     </aside>
     <div className="dashboard-content px-4 py-7 sm:px-7 sm:py-9 lg:px-10">
       <section key={activeSection} className="section-panel" aria-label={sections.find(section => section.id === activeSection)?.label}>
       {activeSection === 'resumen' && <div className="dashboard-intro mb-7 flex flex-wrap items-end justify-between gap-4"><div><p className="section-eyebrow text-sm text-blue-300">COMMUNITY 360 <span aria-hidden="true">/</span> RESUMEN</p><h2 className="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-3xl">La actividad de tu comunidad</h2><p className="mt-2 text-sm text-slate-400">Indicadores y conversaciones recientes de la plataforma.</p></div><Button variant="ghost" onClick={() => setReload(value => value + 1)}>Actualizar datos</Button></div>}
+      {(waking || (!data && !error)) && <p role="status" className="mb-5 text-sm text-slate-400">{waking ? 'Reconectando con el servidor…' : 'Cargando indicadores…'}</p>}
       {error && <div role="alert" className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-500/30 bg-red-950/30 px-4 py-3 text-sm text-red-200"><span>{error}</span><button onClick={() => setReload(value => value + 1)} className="cursor-pointer font-semibold text-white underline underline-offset-4">Reintentar</button></div>}
       {activeSection === 'resumen' && <>
       <div className="signal-grid grid grid-cols-1 gap-4 lg:grid-cols-3">
@@ -706,7 +721,7 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
           <div className="flex items-start justify-between"><div><p className="text-sm font-medium text-slate-200">Actividad</p><p className="mt-0.5 text-xs text-slate-500">Últimos 30 días</p></div><span className="grid h-9 w-9 place-items-center rounded-lg bg-blue-500/10 text-blue-300"><Activity size={18} /></span></div>
           <p className="mt-4 font-code text-3xl font-medium tracking-tight text-white">{data ? format.format(activity.current) : '—'}</p>
           <p className="mt-1 text-xs text-slate-500">interacciones en el periodo</p>
-          <div className="mt-3 text-xs">{!data ? <span className="text-slate-600">Cargando…</span> : activity.delta === null ? <span className="text-slate-500">Sin periodo anterior para comparar</span> : <span className={`inline-flex items-center gap-1 font-medium ${activity.delta >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{activity.delta >= 0 ? <TrendingUp size={14} /> : <TrendingDown size={14} />}{activity.delta >= 0 ? '+' : ''}{activity.delta.toFixed(1)}% vs. 30 días previos</span>}</div>
+          <div className="mt-3 text-xs">{!data ? <span className="text-slate-400">{error ? 'Sin datos disponibles' : 'Cargando…'}</span> : activity.delta === null ? <span className="text-slate-500">Sin periodo anterior para comparar</span> : <span className={`inline-flex items-center gap-1 font-medium ${activity.delta >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{activity.delta >= 0 ? <TrendingUp size={14} /> : <TrendingDown size={14} />}{activity.delta >= 0 ? '+' : ''}{activity.delta.toFixed(1)}% vs. 30 días previos</span>}</div>
         </Card>
         <Card style={{ '--stagger-index': 1 } as CSSProperties} className="reveal-card p-5">
           <div className="flex items-start justify-between"><div><p className="text-sm font-medium text-slate-200">Retención</p><p className="mt-0.5 text-xs text-slate-500">¿Quién está por irse?</p></div><span className="grid h-9 w-9 place-items-center rounded-lg bg-amber-500/10 text-amber-300"><ShieldAlert size={18} /></span></div>
@@ -739,14 +754,15 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
       </div>
       </>}
       {(activeSection === 'graficas' || activeSection === 'tiempo-real') && <div className="chart-grid mt-7 grid gap-4 lg:grid-cols-2">
-        {activeSection === 'graficas' && (data
-          ? <Suspense fallback={chartSkeletons}><ChartsPanel data={data} reducedMotion={reducedMotion} /></Suspense>
-          : chartSkeletons)}
+        {activeSection === 'graficas' && chartError && <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-red-500/30 bg-red-950/30 px-4 py-3 text-sm text-red-200 lg:col-span-2"><span>{chartError}</span><button onClick={() => setChartReload(value => value + 1)} className="font-semibold text-white underline underline-offset-4">Reintentar gráficas</button></div>}
+        {activeSection === 'graficas' && (data && charts
+          ? <Suspense fallback={chartSkeletons}><ChartsPanel data={{ ...data, ...charts }} reducedMotion={reducedMotion} /></Suspense>
+          : !error && !chartError && chartSkeletons)}
         {activeSection === 'tiempo-real' && <Card className="chart-card live-feed-card p-5 sm:p-6 lg:col-span-2"><div className="mb-5 flex items-start justify-between"><div><h2 className="text-sm font-semibold text-slate-100">Indicadores en vivo</h2><p className="mt-1 text-xs text-slate-500">Indicadores actualizados en tiempo real</p></div><Badge tone={connected ? 'blue' : 'amber'}>{connected ? 'Conectado' : 'Reconectando'}</Badge></div><div className="grid grid-cols-2 gap-3 sm:grid-cols-4"><div className="rounded-lg border border-slate-800/80 bg-[#09111e] px-4 py-3"><p className="text-xs text-slate-500">Usuarios</p><p className="mt-1 font-code text-2xl text-white">{kpis ? format.format(kpis.total_usuarios) : '—'}</p></div><div className="rounded-lg border border-slate-800/80 bg-[#09111e] px-4 py-3"><p className="text-xs text-slate-500">Interacciones</p><p className="mt-1 font-code text-2xl text-white">{kpis ? format.format(kpis.total_interacciones) : '—'}</p></div><div className="rounded-lg border border-slate-800/80 bg-[#09111e] px-4 py-3"><p className="text-xs text-slate-500">Permiso de datos</p><p className="mt-1 font-code text-2xl text-white">{kpis ? `${kpis.porcentaje_consentimiento}%` : '—'}</p></div><div className="rounded-lg border border-slate-800/80 bg-[#09111e] px-4 py-3"><p className="text-xs text-slate-500">Ánimo general</p><p className="mt-1 font-code text-2xl text-white">{kpis ? (kpis.sentimiento_promedio > 0.15 ? 'Positivo' : kpis.sentimiento_promedio < -0.15 ? 'Negativo' : 'Neutral') : '—'}</p></div></div><p className="mt-4 flex items-center gap-2 text-xs text-slate-500"><span className={`live-indicator h-2 w-2 rounded-full ${connected ? 'bg-emerald-400' : 'bg-slate-600'}`} />Última actualización: {lastUpdate ? lastUpdate.toLocaleTimeString('es-MX') : '—'}</p></Card>}
       </div>}
       {activeSection === 'interacciones' && <InteractionsSection token={token} format={format} />}
       {activeSection === 'explorar' && <Suspense fallback={<div className="grid min-h-[320px] place-items-center text-sm text-slate-500">Cargando…</div>}><ExploreSection token={token} reducedMotion={reducedMotion} /></Suspense>}
-      {activeSection === 'retencion' && <RetentionSection token={token} statuses={data?.statuses ?? []} format={format} />}
+      {activeSection === 'retencion' && <RetentionSection token={token} statuses={data?.statuses ?? null} format={format} />}
       <footer className="mt-8 flex items-center justify-between border-t border-slate-800/70 pt-4 text-xs text-slate-600"><span>COMMUNITY 360</span><span>Panel de gestión de comunidad</span></footer>
       </section>
     </div>
