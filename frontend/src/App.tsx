@@ -87,6 +87,7 @@ function Login({ onLogin }: { onLogin: (token: string) => void }) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ usuario, password }),
+        signal: AbortSignal.timeout(15_000),
       })
       if (response.status === 401) throw new Error('Usuario o contraseña incorrectos')
       if (!response.ok) throw new Error('No se pudo iniciar sesión. Revisa tu conexión e inténtalo de nuevo.')
@@ -94,7 +95,15 @@ function Login({ onLogin }: { onLogin: (token: string) => void }) {
       localStorage.setItem(TOKEN_KEY, data.access_token)
       onLogin(data.access_token)
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'No se pudo conectar. Inténtalo de nuevo.')
+      // Un TypeError aquí significa que el navegador no pudo siquiera llegar al
+      // servidor (red caída, CORS o arranque en frío). Mostramos un mensaje claro
+      // en español en vez del crudo "Failed to fetch".
+      const message = reason instanceof DOMException && ['TimeoutError', 'AbortError'].includes(reason.name)
+        ? 'El servidor tardó demasiado en responder. Espera unos segundos e inténtalo de nuevo.'
+        : reason instanceof TypeError
+        ? 'No se pudo conectar con el servidor. Puede estar iniciando; espera unos segundos e inténtalo de nuevo.'
+        : reason instanceof Error ? reason.message : 'No se pudo conectar. Inténtalo de nuevo.'
+      setError(message)
     } finally {
       setLoading(false)
     }
@@ -394,16 +403,16 @@ function SectionPlaceholder({ title, note }: { title: string; note: string }) {
   return <Card className="reveal-card p-8 text-center">
     <h2 className="text-lg font-semibold text-white">{title}</h2>
     <p className="mx-auto mt-3 max-w-xl text-sm leading-6" style={{ color: 'var(--text-2)' }}>{note}</p>
-    <p className="mt-4 inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs" style={{ borderColor: 'var(--border)', color: 'var(--text-3)' }}>Pr\u00f3ximamente \u00b7 solo datos reales</p>
+    <p className="mt-4 inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs" style={{ borderColor: 'var(--border)', color: 'var(--text-3)' }}>Próximamente · solo datos reales</p>
   </Card>
 }
 
 function RealtimePanel({ kpis, connected, lastUpdate, format }: { kpis?: Kpis; connected: boolean; lastUpdate: Date | null; format: Intl.NumberFormat }) {
   const stats: [string, number | undefined][] = [['Usuarios', kpis?.total_usuarios], ['Interacciones', kpis?.total_interacciones], ['Con permiso', kpis?.usuarios_con_consentimiento], ['Permiso %', kpis?.porcentaje_consentimiento]]
   return <div className="space-y-4">
-    <div className="flex flex-wrap items-center gap-2.5"><span className={`live-indicator h-2.5 w-2.5 rounded-full ${connected ? 'bg-emerald-400' : 'bg-slate-600'}`} /><span className="text-sm" style={{ color: 'var(--text-2)' }}>{connected ? 'Conexi\u00f3n en vivo (WebSocket)' : 'Reconectando\u2026'}</span>{lastUpdate && <span className="text-xs" style={{ color: 'var(--text-3)' }}>\u00b7 \u00daltima actualizaci\u00f3n {lastUpdate.toLocaleTimeString('es-MX')}</span>}</div>
+    <div className="flex flex-wrap items-center gap-2.5"><span className={`live-indicator h-2.5 w-2.5 rounded-full ${connected ? 'bg-emerald-400' : 'bg-slate-600'}`} /><span className="text-sm" style={{ color: 'var(--text-2)' }}>{connected ? 'Conexión en vivo (WebSocket)' : 'Reconectando…'}</span>{lastUpdate && <span className="text-xs" style={{ color: 'var(--text-3)' }}>· Última actualización {lastUpdate.toLocaleTimeString('es-MX')}</span>}</div>
     <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">{stats.map(([label, value], i) => <Card key={label} className="reveal-card p-5" style={{ '--stagger-index': i } as CSSProperties}><p className="text-sm" style={{ color: 'var(--text-2)' }}>{label}</p><p className="mt-3 font-code text-2xl font-semibold text-white">{value === undefined || value === null ? '\u2014' : label === 'Permiso %' ? `${Number(value).toFixed(1)}%` : format.format(Number(value))}</p></Card>)}</div>
-    <p className="text-xs" style={{ color: 'var(--text-3)' }}>Estos indicadores se recalculan en el servidor y llegan por WebSocket. Las altas, cambios y bajas hechas desde Postman se reflejan aqu\u00ed en vivo.</p>
+    <p className="text-xs" style={{ color: 'var(--text-3)' }}>Estos indicadores se recalculan en el servidor y llegan por WebSocket. Las altas, cambios y bajas hechas desde Postman se reflejan aquí en vivo.</p>
   </div>
 }
 
