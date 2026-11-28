@@ -5,12 +5,12 @@ import { Bar, BarChart, CartesianGrid, LabelList, ResponsiveContainer, Tooltip, 
 import { apiFetch, type ExploreGroupBy, type ExploreRow } from '../lib/api'
 import { Badge, Button, Card, ChartHeading, QuickQuestionRow, type DeviceOption } from '../shared'
 
-export default function ExploreSection({ token, reducedMotion }: { token: string; reducedMotion: boolean }) {
+export default function ExploreSection({ token, reducedMotion, initialSentiment = '' }: { token: string; reducedMotion: boolean; initialSentiment?: string }) {
   const [devices, setDevices] = useState<DeviceOption[]>([])
   const [rows, setRows] = useState<ExploreRow[]>([])
   const [groupBy, setGroupBy] = useState<ExploreGroupBy>('tema')
   const [device, setDevice] = useState('')
-  const [sentiment, setSentiment] = useState('')
+  const [sentiment, setSentiment] = useState(initialSentiment)
   const [topic, setTopic] = useState('')
   const [debouncedTopic, setDebouncedTopic] = useState('')
   const [from, setFrom] = useState('')
@@ -49,7 +49,7 @@ export default function ExploreSection({ token, reducedMotion }: { token: string
     return () => { active = false }
   }, [token, groupBy, device, sentiment, debouncedTopic, from, to])
 
-  const categoryLabel = (value: string) => groupBy === 'tema' ? formatTopic(value) : value
+  const categoryLabel = (value: string) => groupBy === 'tema' ? formatTopic(value) : value === 'sin_valoracion' ? 'Sin valoración' : value
 
   function clearFilters() {
     setDevice('')
@@ -98,7 +98,7 @@ export default function ExploreSection({ token, reducedMotion }: { token: string
       </div>
       <QuickQuestionRow label="Preguntas rápidas:" items={[
         { text: '¿Por qué canal hablan más?', active: isQuickQuestionActive('canal'), onClick: () => applyQuickQuestion('canal') },
-        { text: '¿De qué se quejan?', active: isQuickQuestionActive('tema', 'negativo'), onClick: () => applyQuickQuestion('tema', 'negativo') },
+        { text: 'Temas con interacciones negativas', active: isQuickQuestionActive('tema', 'negativo'), onClick: () => applyQuickQuestion('tema', 'negativo') },
         { text: '¿Qué temas gustan?', active: isQuickQuestionActive('tema', 'positivo'), onClick: () => applyQuickQuestion('tema', 'positivo') },
         { text: '¿Qué tipos de interacción hay?', active: isQuickQuestionActive('tipo'), onClick: () => applyQuickQuestion('tipo') },
         { text: '¿Desde qué dispositivo?', active: isQuickQuestionActive('dispositivo'), onClick: () => applyQuickQuestion('dispositivo') },
@@ -106,7 +106,7 @@ export default function ExploreSection({ token, reducedMotion }: { token: string
       <div className="interaction-filters explore-filters" aria-label="Filtros de exploración">
         <label>Agrupar por<select className={inputClass} value={groupBy} onChange={event => setGroupBy(event.target.value as ExploreGroupBy)}><option value="tema">Tema</option><option value="canal">Canal</option><option value="tipo">Tipo</option><option value="idioma">Idioma</option><option value="dispositivo">Dispositivo</option><option value="sentimiento">Sentimiento</option></select></label>
         <label>Dispositivo<select className={inputClass} value={device} onChange={event => setDevice(event.target.value)}><option value="">Todos</option>{devices.map(item => <option key={item.id_dispositivo} value={item.nombre}>{item.nombre}</option>)}</select></label>
-        <label>Sentimiento<select className={inputClass} value={sentiment} onChange={event => setSentiment(event.target.value)}><option value="">Todos</option><option value="positivo">Positivo</option><option value="neutral">Neutral</option><option value="negativo">Negativo</option></select></label>
+        <label>Sentimiento<select className={inputClass} value={sentiment} onChange={event => setSentiment(event.target.value)}><option value="">Todos</option><option value="positivo">Positivo</option><option value="neutral">Neutral</option><option value="sin_valoracion">Sin valoración</option><option value="negativo">Negativo</option></select></label>
         <label className="interaction-topic-filter">Tema<input className={inputClass} type="search" value={topic} onChange={event => setTopic(event.target.value)} placeholder="Buscar tema…" /></label>
         <label>Desde<input className={inputClass} type="date" value={from} onChange={event => setFrom(event.target.value)} /></label>
         <label>Hasta<input className={inputClass} type="date" value={to} onChange={event => setTo(event.target.value)} /></label>

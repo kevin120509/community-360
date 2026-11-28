@@ -5,15 +5,16 @@ export const API_URL = env.VITE_API_URL ?? 'http://localhost:8000'
 export const WS_URL = env.VITE_WS_URL ?? 'ws://localhost:8000'
 
 export type Kpis = {
+  participantes_30d?: number
   total_usuarios: number
   total_interacciones: number
   total_dispositivos: number
   usuarios_con_consentimiento: number
   porcentaje_consentimiento: number
-  sentimiento_promedio: number
+  sentimiento_promedio: number | null
 }
 
-export type SentimientoRow = { categoria: 'positivo' | 'neutral' | 'negativo'; total: number }
+export type SentimientoRow = { categoria: 'positivo' | 'neutral' | 'negativo' | 'sin_valoracion'; total: number }
 export type TemaRow = { tema: string; total: number }
 export type EdadRow = { rango_edad: string; total: number }
 export type EstatusRow = { estatus: string; total: number }
@@ -40,7 +41,7 @@ export type Interaction = {
   canal: string
   tipo: string
   tema: string
-  sentimiento: number
+  sentimiento: number | null
   idioma: string
   dispositivo: string | null
   reacciones_recibidas: number
@@ -51,7 +52,7 @@ export type LiveEvent = {
   dispositivo: string
   canal: string
   tema: string
-  sentimiento: number
+  sentimiento: number | null
 }
 
 function unavailableError() {

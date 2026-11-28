@@ -9,11 +9,11 @@ const DAY_MS = 86_400_000
 // Actividad del periodo: interacciones de los últimos 30 días (hasta la fecha más
 // reciente registrada) y su variación contra los 30 días previos.
 function computeActivity(dates: { fecha: string; total: number }[]) {
-  if (!dates.length) return { current: 0, previous: 0, delta: null as number | null }
+  if (!dates.length) return { current: 0, previous: 0, delta: null as number | null, period: null as string | null }
   const parsed = dates
-    .map(row => ({ time: new Date(`${row.fecha}T00:00:00`).getTime(), total: row.total }))
+    .map(row => ({ time: new Date(`${row.fecha}T00:00:00Z`).getTime(), total: row.total }))
     .filter(row => !Number.isNaN(row.time))
-  if (!parsed.length) return { current: 0, previous: 0, delta: null }
+  if (!parsed.length) return { current: 0, previous: 0, delta: null, period: null }
   const maxTime = Math.max(...parsed.map(row => row.time))
   const startCurrent = maxTime - 29 * DAY_MS
   const startPrev = maxTime - 59 * DAY_MS
@@ -24,7 +24,8 @@ function computeActivity(dates: { fecha: string; total: number }[]) {
     else if (row.time >= startPrev && row.time < startCurrent) previous += row.total
   }
   const delta = previous > 0 ? ((current - previous) / previous) * 100 : null
-  return { current, previous, delta }
+  const dateLabel = (time: number) => new Intl.DateTimeFormat('es-MX', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(time)
+  return { current, previous, delta, period: `${dateLabel(startCurrent)} al ${dateLabel(maxTime)}` }
 }
 
 // Clima: reparto positivo/neutral/negativo y porcentaje de negativas.
@@ -33,8 +34,9 @@ function computeClimate(sentiment: SentimientoRow[]) {
   const positivo = by('positivo')
   const neutral = by('neutral')
   const negativo = by('negativo')
+  const sinValoracion = by('sin_valoracion')
   const total = positivo + neutral + negativo
-  return { positivo, neutral, negativo, total, pctNeg: total ? (negativo / total) * 100 : 0 }
+  return { positivo, neutral, negativo, sinValoracion, total, pctNeg: total ? (negativo / total) * 100 : 0 }
 }
 
 // Retención: usuarios por estatus (activo / en_riesgo / inactivo).
@@ -215,7 +217,7 @@ function UserProfileModal({ userId, token, onClose }: { userId: string; token: s
       <div className="interaction-detail-heading"><div><p className="text-xs font-semibold uppercase tracking-wider text-amber-300">Perfil de usuario</p><h2 id="interaction-detail-title" className="mt-1 text-xl font-semibold text-white">{profile?.alias || userId}</h2></div><button ref={closeRef} type="button" className="interaction-close" onClick={onClose}>Cerrar</button></div>
       {loading && <p role="status" className="py-8 text-sm text-slate-400">Cargando perfil…</p>}
       {error && <p role="alert" className="py-5 text-sm text-red-300">{error}</p>}
-      {profile && <><dl className="interaction-profile-grid">{[['Alias', profile.alias], ['País', profile.pais], ['Rango de edad', profile.rango_edad], ['Interés principal', profile.interes_principal], ['Plataforma principal', profile.plataforma_principal], ['Artista', profile.es_artista ? 'Sí' : 'No'], ['Estatus', profile.estatus], ['Última actividad', ultima.label], ['Consentimiento de datos', profile.consentimiento_datos ? 'Sí' : 'No']].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || '—'}</dd></div>)}</dl><div className="interaction-recent"><h3 className="mb-3 text-sm font-semibold text-slate-100">Interacciones recientes</h3>{recent.length ? <ul className="space-y-2">{recent.map(item => <li key={item.id_interaccion} className="interaction-recent-item"><div><p className="text-sm text-slate-200">{item.tema || 'Sin tema'}</p><p className="mt-1 text-xs text-slate-500">{item.fecha_hora ? new Date(item.fecha_hora).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' }) : 'Fecha no disponible'} · {item.canal}</p></div><span className="font-code text-xs text-amber-300">{item.sentimiento.toFixed(3)}</span></li>)}</ul> : <p className="text-sm text-slate-500">Sin interacciones recientes.</p>}</div></>}
+      {profile && <><dl className="interaction-profile-grid">{[['Alias', profile.alias], ['País', profile.pais], ['Rango de edad', profile.rango_edad], ['Interés principal', profile.interes_principal], ['Plataforma principal', profile.plataforma_principal], ['Artista', profile.es_artista ? 'Sí' : 'No'], ['Estatus', profile.estatus], ['Última actividad', ultima.label], ['Consentimiento de datos', profile.consentimiento_datos ? 'Sí' : 'No']].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || '—'}</dd></div>)}</dl><div className="interaction-recent"><h3 className="mb-3 text-sm font-semibold text-slate-100">Interacciones recientes</h3>{recent.length ? <ul className="space-y-2">{recent.map(item => <li key={item.id_interaccion} className="interaction-recent-item"><div><p className="text-sm text-slate-200">{item.tema || 'Sin tema'}</p><p className="mt-1 text-xs text-slate-500">{item.fecha_hora ? new Date(item.fecha_hora).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' }) : 'Fecha no disponible'} · {item.canal}</p></div><span className="font-code text-xs text-amber-300">{item.sentimiento === null ? 'Sin valoración' : item.sentimiento.toFixed(3)}</span></li>)}</ul> : <p className="text-sm text-slate-500">Sin interacciones recientes.</p>}</div></>}
     </section>
   </div>
 }
@@ -223,13 +225,14 @@ function UserProfileModal({ userId, token, onClose }: { userId: string; token: s
 // --- CRUD de interacciones (Fase 5): crear, editar y borrar desde la pantalla. ---
 // El backend ya expone POST/PUT/DELETE /datos/interacciones; aquí solo se operan.
 const SENTIMIENTO_OPCIONES = [
+  { value: 'sin_valoracion', label: 'Sin valoración', num: null },
   { value: 'positivo', label: 'Positivo (a gusto)', num: 0.5 },
   { value: 'neutral', label: 'Neutral', num: 0 },
   { value: 'negativo', label: 'Negativo (queja)', num: -0.5 },
 ] as const
 
 function bucketSentimiento(valor: number | null | undefined): string {
-  if (valor === null || valor === undefined) return 'neutral'
+  if (valor === null || valor === undefined) return 'sin_valoracion'
   if (valor > 0.15) return 'positivo'
   if (valor < -0.15) return 'negativo'
   return 'neutral'
@@ -283,7 +286,7 @@ function InteractionFormModal({ token, mode, initial, deviceOptions, suggestions
     event.preventDefault()
     setError('')
     if (mode === 'crear' && !idUsuario.trim()) { setError('Escribe el ID del usuario (debe existir en el padrón).'); return }
-    const numSent = SENTIMIENTO_OPCIONES.find(option => option.value === sentimiento)?.num ?? 0
+    const numSent = SENTIMIENTO_OPCIONES.find(option => option.value === sentimiento)?.num ?? null
     setSaving(true)
     try {
       if (mode === 'crear') {
@@ -374,7 +377,7 @@ function ConfirmDeleteModal({ interaction, token, onClose, onDeleted }: { intera
   </div>
 }
 
-function InteractionsSection({ token, format }: { token: string; format: Intl.NumberFormat }) {
+function InteractionsSection({ token, format, onChanged }: { token: string; format: Intl.NumberFormat; onChanged: () => void }) {
   const [devices, setDevices] = useState<DeviceOption[]>([])
   const [rows, setRows] = useState<Interaction[]>([])
   const [loading, setLoading] = useState(true)
@@ -405,7 +408,7 @@ function InteractionsSection({ token, format }: { token: string; format: Intl.Nu
   }, [note])
   function openCreate() { setFormMode('crear'); setFormInitial(null); setFormOpen(true) }
   function openEdit(item: Interaction) { setFormMode('editar'); setFormInitial(item); setFormOpen(true) }
-  function handleSaved(message: string) { setFormOpen(false); setPendingDelete(null); setReloadKey(key => key + 1); setNote(message) }
+  function handleSaved(message: string) { setFormOpen(false); setPendingDelete(null); setReloadKey(key => key + 1); setNote(message); onChanged() }
 
   useEffect(() => {
     let active = true
@@ -491,7 +494,7 @@ function InteractionsSection({ token, format }: { token: string; format: Intl.Nu
       ]} />
       <div className="interaction-filters" aria-label="Filtros de interacciones">
         <label>Dispositivo<select className={inputClass} value={device} onChange={event => setDevice(event.target.value)}><option value="">Todos</option>{devices.map(item => <option key={item.id_dispositivo} value={item.nombre}>{item.nombre}</option>)}</select></label>
-        <label>Sentimiento<select className={inputClass} value={sentiment} onChange={event => setSentiment(event.target.value)}><option value="">Todos</option><option value="positivo">Positivo</option><option value="neutral">Neutral</option><option value="negativo">Negativo</option></select></label>
+        <label>Sentimiento<select className={inputClass} value={sentiment} onChange={event => setSentiment(event.target.value)}><option value="">Todos</option><option value="positivo">Positivo</option><option value="neutral">Neutral</option><option value="sin_valoracion">Sin valoración</option><option value="negativo">Negativo</option></select></label>
         <label className="interaction-topic-filter">Tema<input className={inputClass} type="search" value={topic} onChange={event => setTopic(event.target.value)} placeholder="Buscar tema…" /></label>
         <label>Desde<input className={inputClass} type="date" value={from} onChange={event => setFrom(event.target.value)} /></label>
         <label>Hasta<input className={inputClass} type="date" value={to} onChange={event => setTo(event.target.value)} /></label>
@@ -499,7 +502,7 @@ function InteractionsSection({ token, format }: { token: string; format: Intl.Nu
       </div>
       {note && <p role="status" className="px-5 py-2 text-sm text-emerald-300">{note}</p>}
       {error && <p role="alert" className="px-5 py-3 text-sm text-red-300">{error}</p>}
-      <div className="table-scroll overflow-x-auto"><table className="w-full min-w-[880px] border-collapse text-left text-sm"><thead className="border-y border-slate-800 bg-slate-900/40 text-xs text-slate-500"><tr>{['Fecha', 'Usuario', 'Canal', 'Tema', 'Dispositivo', 'Sentimiento', 'Reacciones', 'Acciones'].map(item => <th key={item} className="px-5 py-3 font-medium">{item}</th>)}</tr></thead><tbody className="divide-y divide-slate-800/70">{rows.map(item => <tr key={item.id_interaccion} tabIndex={0} onClick={() => openUser(item.id_usuario)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openUser(item.id_usuario) } }} aria-label={`Ver perfil de usuario ${item.id_usuario}`} className="interaction-row"><td className="whitespace-nowrap px-5 py-3.5 font-code text-xs text-slate-400">{item.fecha_hora ? new Date(item.fecha_hora).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' }) : '—'}</td><td className="px-5 py-3.5 text-slate-300">{item.id_usuario}</td><td className="px-5 py-3.5"><Badge tone="slate">{item.canal}</Badge></td><td className="px-5 py-3.5 text-slate-300">{item.tema}</td><td className="px-5 py-3.5 text-slate-400">{item.dispositivo ?? '—'}</td><td className={`px-5 py-3.5 font-code text-xs ${item.sentimiento >= 0 ? 'text-emerald-400' : 'text-amber-400'}`}>{item.sentimiento.toFixed(3)}</td><td className="px-5 py-3.5 font-code text-xs text-slate-400">{format.format(item.reacciones_recibidas)}</td><td className="px-5 py-3.5"><div className="flex items-center gap-1.5"><button type="button" onClick={event => { event.stopPropagation(); openEdit(item) }} aria-label={`Editar interacción ${item.id_interaccion}`} className="rounded-md border border-slate-700 p-1.5 text-slate-300 transition-colors hover:border-blue-400 hover:text-blue-300"><Pencil size={14} /></button><button type="button" onClick={event => { event.stopPropagation(); setPendingDelete(item) }} aria-label={`Eliminar interacción ${item.id_interaccion}`} className="rounded-md border border-slate-700 p-1.5 text-slate-300 transition-colors hover:border-rose-400 hover:text-rose-300"><Trash2 size={14} /></button></div></td></tr>)}</tbody></table>
+      <div className="table-scroll overflow-x-auto"><table className="w-full min-w-[880px] border-collapse text-left text-sm"><thead className="border-y border-slate-800 bg-slate-900/40 text-xs text-slate-500"><tr>{['Fecha', 'Usuario', 'Canal', 'Tema', 'Dispositivo', 'Sentimiento', 'Reacciones', 'Acciones'].map(item => <th key={item} className="px-5 py-3 font-medium">{item}</th>)}</tr></thead><tbody className="divide-y divide-slate-800/70">{rows.map(item => <tr key={item.id_interaccion} tabIndex={0} onClick={() => openUser(item.id_usuario)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openUser(item.id_usuario) } }} aria-label={`Ver perfil de usuario ${item.id_usuario}`} className="interaction-row"><td className="whitespace-nowrap px-5 py-3.5 font-code text-xs text-slate-400">{item.fecha_hora ? new Date(item.fecha_hora).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' }) : '—'}</td><td className="px-5 py-3.5 text-slate-300">{item.id_usuario}</td><td className="px-5 py-3.5"><Badge tone="slate">{item.canal}</Badge></td><td className="px-5 py-3.5 text-slate-300">{item.tema}</td><td className="px-5 py-3.5 text-slate-400">{item.dispositivo ?? '—'}</td><td className={`px-5 py-3.5 font-code text-xs ${item.sentimiento === null ? 'text-slate-400' : item.sentimiento >= 0 ? 'text-emerald-400' : 'text-amber-400'}`}>{item.sentimiento === null ? 'Sin valoración' : item.sentimiento.toFixed(3)}</td><td className="px-5 py-3.5 font-code text-xs text-slate-400">{format.format(item.reacciones_recibidas)}</td><td className="px-5 py-3.5"><div className="flex items-center gap-1.5"><button type="button" onClick={event => { event.stopPropagation(); openEdit(item) }} aria-label={`Editar interacción ${item.id_interaccion}`} className="rounded-md border border-slate-700 p-1.5 text-slate-300 transition-colors hover:border-blue-400 hover:text-blue-300"><Pencil size={14} /></button><button type="button" onClick={event => { event.stopPropagation(); setPendingDelete(item) }} aria-label={`Eliminar interacción ${item.id_interaccion}`} className="rounded-md border border-slate-700 p-1.5 text-slate-300 transition-colors hover:border-rose-400 hover:text-rose-300"><Trash2 size={14} /></button></div></td></tr>)}</tbody></table>
         {!loading && !error && rows.length === 0 && <div className="px-5 py-10 text-center text-sm text-slate-400">Sin resultados</div>}
         {loading && <div role="status" className="px-5 py-5 text-center text-sm text-slate-500">Cargando interacciones…</div>}
       </div>
@@ -536,14 +539,14 @@ function RetentionSection({ token, statuses, format }: { token: string; statuses
   }, [token, grupo])
 
   const pills = [
-    { key: 'activo', label: 'Activos', value: retention?.activo, tone: 'emerald' as const, hint: 'Participan con regularidad' },
-    { key: 'en_riesgo', label: 'En riesgo', value: retention?.enRiesgo, tone: 'amber' as const, hint: 'Podrían abandonar la comunidad' },
-    { key: 'inactivo', label: 'Inactivos', value: retention?.inactivo, tone: 'rose' as const, hint: 'Sin actividad reciente' },
+    { key: 'activo', label: 'Activos', value: retention?.activo, tone: 'emerald' as const, hint: 'Clasificados como activos en la fuente' },
+    { key: 'en_riesgo', label: 'En riesgo', value: retention?.enRiesgo, tone: 'amber' as const, hint: 'Prioridad de revisión según la fuente' },
+    { key: 'inactivo', label: 'Inactivos', value: retention?.inactivo, tone: 'rose' as const, hint: 'Clasificados como inactivos en la fuente' },
   ]
   const grupoTotal = pills.find(pill => pill.key === grupo)?.value
 
   return <div className="retention-section space-y-4">
-    <div className="dashboard-intro mb-1"><p className="section-eyebrow text-sm text-blue-300">COMMUNITY 360 <span aria-hidden="true">/</span> RETENCIÓN</p><h2 className="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-3xl">¿Quién está por irse?</h2><p className="mt-2 text-sm text-slate-400">Toca un grupo para ver su lista. Útil para reenganchar a quienes están por irse.</p></div>
+    <div className="dashboard-intro mb-1"><p className="section-eyebrow text-sm text-blue-300">COMMUNITY 360 <span aria-hidden="true">/</span> RETENCIÓN</p><h2 className="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-3xl">Seguimiento de usuarios</h2><p className="mt-2 text-sm text-slate-400">Revisa primero el grupo en riesgo y su última actividad. Los estados provienen del archivo importado; no se recalculan al registrar interacciones.</p></div>
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
       {pills.map(pill => <button key={pill.key} type="button" onClick={() => setGrupo(pill.key as 'activo' | 'en_riesgo' | 'inactivo')} aria-pressed={grupo === pill.key} className={`reveal-card rounded-2xl border p-5 text-left transition-all ${RETENTION_TONES[pill.tone]} ${grupo === pill.key ? 'ring-2 ring-white/40' : 'opacity-75 hover:opacity-100'}`}><p className="text-sm font-medium opacity-90">{pill.label}</p><p className="mt-3 font-code text-3xl font-semibold tracking-tight text-white">{pill.value === undefined ? '—' : format.format(pill.value)}</p><p className="mt-2 text-xs opacity-80">{pill.hint}</p></button>)}
     </div>
@@ -576,6 +579,7 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
   const [charts, setCharts] = useState<ChartPayload | null>(null)
   const [chartError, setChartError] = useState('')
   const [chartReload, setChartReload] = useState(0)
+  const [exploreSentiment, setExploreSentiment] = useState('')
   const [activeSection, setActiveSection] = useState<'resumen' | 'graficas' | 'tiempo-real' | 'interacciones' | 'explorar' | 'retencion'>('resumen')
   const retries = useRef(0)
   const countUpPlayed = useRef<Record<string, { current: boolean }>>({})
@@ -706,25 +710,25 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
     <aside className="dashboard-sidebar" aria-label="Navegación principal">
       <p className="sidebar-label">Panel</p>
       <nav className="section-nav">
-        {sections.map(({ id, label, icon: Icon }) => <button key={id} type="button" onClick={() => { if (id === 'graficas') setChartRequested(true); setActiveSection(id) }} aria-current={activeSection === id ? 'page' : undefined} className={`section-nav-item ${activeSection === id ? 'section-nav-active' : ''}`}><Icon size={18} strokeWidth={1.8} /><span>{label}</span></button>)}
+        {sections.map(({ id, label, icon: Icon }) => <button key={id} type="button" onClick={() => { if (id === 'graficas') setChartRequested(true); if (id === 'explorar') setExploreSentiment(''); setActiveSection(id) }} aria-current={activeSection === id ? 'page' : undefined} className={`section-nav-item ${activeSection === id ? 'section-nav-active' : ''}`}><Icon size={18} strokeWidth={1.8} /><span>{label}</span></button>)}
       </nav>
       <div className="sidebar-status"><span className={`live-indicator h-2 w-2 rounded-full ${connected ? 'bg-emerald-400' : 'bg-slate-600'}`} /><span>{connected ? 'Conexión activa' : 'Reconectando'}</span></div>
     </aside>
     <div className="dashboard-content px-4 py-7 sm:px-7 sm:py-9 lg:px-10">
       <section key={activeSection} className="section-panel" aria-label={sections.find(section => section.id === activeSection)?.label}>
-      {activeSection === 'resumen' && <div className="dashboard-intro mb-7 flex flex-wrap items-end justify-between gap-4"><div><p className="section-eyebrow text-sm text-blue-300">COMMUNITY 360 <span aria-hidden="true">/</span> RESUMEN</p><h2 className="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-3xl">La actividad de tu comunidad</h2><p className="mt-2 text-sm text-slate-400">Indicadores y conversaciones recientes de la plataforma.</p></div><Button variant="ghost" onClick={() => setReload(value => value + 1)}>Actualizar datos</Button></div>}
+      {activeSection === 'resumen' && <div className="dashboard-intro mb-7 flex flex-wrap items-end justify-between gap-4"><div><p className="section-eyebrow text-sm text-blue-300">COMMUNITY 360 <span aria-hidden="true">/</span> RESUMEN</p><h2 className="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-3xl">La actividad de tu comunidad</h2><p className="mt-2 text-sm text-slate-400">Prioriza la revisión de usuarios y temas. Cada señal indica el alcance de sus datos.</p></div><Button variant="ghost" onClick={() => setReload(value => value + 1)}>Actualizar datos</Button></div>}
       {(waking || (!data && !error)) && <p role="status" className="mb-5 text-sm text-slate-400">{waking ? 'Reconectando con el servidor…' : 'Cargando indicadores…'}</p>}
       {error && <div role="alert" className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-500/30 bg-red-950/30 px-4 py-3 text-sm text-red-200"><span>{error}</span><button onClick={() => setReload(value => value + 1)} className="cursor-pointer font-semibold text-white underline underline-offset-4">Reintentar</button></div>}
       {activeSection === 'resumen' && <>
       <div className="signal-grid grid grid-cols-1 gap-4 lg:grid-cols-3">
         <Card style={{ '--stagger-index': 0 } as CSSProperties} className="reveal-card p-5">
-          <div className="flex items-start justify-between"><div><p className="text-sm font-medium text-slate-200">Actividad</p><p className="mt-0.5 text-xs text-slate-500">Últimos 30 días</p></div><span className="grid h-9 w-9 place-items-center rounded-lg bg-blue-500/10 text-blue-300"><Activity size={18} /></span></div>
+          <div className="flex items-start justify-between"><div><p className="text-sm font-medium text-slate-200">Actividad</p><p className="mt-0.5 text-xs text-slate-500">30 días hasta el último registro</p></div><span className="grid h-9 w-9 place-items-center rounded-lg bg-blue-500/10 text-blue-300"><Activity size={18} /></span></div>
           <p className="mt-4 font-code text-3xl font-medium tracking-tight text-white">{data ? format.format(activity.current) : '—'}</p>
-          <p className="mt-1 text-xs text-slate-500">interacciones en el periodo</p>
-          <div className="mt-3 text-xs">{!data ? <span className="text-slate-400">{error ? 'Sin datos disponibles' : 'Cargando…'}</span> : activity.delta === null ? <span className="text-slate-500">Sin periodo anterior para comparar</span> : <span className={`inline-flex items-center gap-1 font-medium ${activity.delta >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{activity.delta >= 0 ? <TrendingUp size={14} /> : <TrendingDown size={14} />}{activity.delta >= 0 ? '+' : ''}{activity.delta.toFixed(1)}% vs. 30 días previos</span>}</div>
+          <p className="mt-1 text-xs text-slate-500">interacciones en el periodo</p><p className="mt-2 text-xs text-slate-400">{activity.period ?? 'Sin fechas registradas'}</p><p className="mt-2 text-xs text-slate-400">{kpis?.participantes_30d === undefined ? 'Participantes del periodo no disponibles' : `${format.format(kpis.participantes_30d)} personas con al menos una interacción`}</p>
+          <div className="mt-3 text-xs">{!data ? <span className="text-slate-400">{error ? 'Sin datos disponibles' : 'Cargando…'}</span> : activity.delta === null ? <span className="text-slate-500">Sin actividad anterior para calcular variación</span> : <span className={`inline-flex items-center gap-1 font-medium ${activity.delta >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{activity.delta >= 0 ? <TrendingUp size={14} /> : <TrendingDown size={14} />}{activity.delta >= 0 ? '+' : ''}{activity.delta.toFixed(1)}% vs. 30 días previos</span>}</div>
         </Card>
         <Card style={{ '--stagger-index': 1 } as CSSProperties} className="reveal-card p-5">
-          <div className="flex items-start justify-between"><div><p className="text-sm font-medium text-slate-200">Retención</p><p className="mt-0.5 text-xs text-slate-500">¿Quién está por irse?</p></div><span className="grid h-9 w-9 place-items-center rounded-lg bg-amber-500/10 text-amber-300"><ShieldAlert size={18} /></span></div>
+          <div className="flex items-start justify-between"><div><p className="text-sm font-medium text-slate-200">Retención</p><p className="mt-0.5 text-xs text-slate-500">Estado registrado en la fuente</p></div><span className="grid h-9 w-9 place-items-center rounded-lg bg-amber-500/10 text-amber-300"><ShieldAlert size={18} /></span></div>
           <div className="mt-4 grid grid-cols-3 gap-2 text-center">
             <div><p className="font-code text-xl font-semibold text-emerald-300">{data ? format.format(retention.activo) : '—'}</p><p className="mt-1 text-[11px] text-slate-500">Activos</p></div>
             <div className="rounded-lg bg-amber-500/10 py-1"><p className="font-code text-xl font-semibold text-amber-200">{data ? format.format(retention.enRiesgo) : '—'}</p><p className="mt-1 text-[11px] text-amber-300/80">En riesgo</p></div>
@@ -733,12 +737,12 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
           <button type="button" onClick={() => setActiveSection('retencion')} className="signal-link mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-amber-300 hover:text-amber-200">Ver usuarios en riesgo <ArrowRight size={14} /></button>
         </Card>
         <Card style={{ '--stagger-index': 2 } as CSSProperties} className="reveal-card p-5">
-          <div className="flex items-start justify-between"><div><p className="text-sm font-medium text-slate-200">Clima</p><p className="mt-0.5 text-xs text-slate-500">¿De qué se quejan?</p></div><span className="grid h-9 w-9 place-items-center rounded-lg bg-rose-500/10 text-rose-300"><AlertTriangle size={18} /></span></div>
-          <p className="mt-4 font-code text-3xl font-medium tracking-tight text-white">{data ? `${climate.pctNeg.toFixed(1)}%` : '—'}</p>
-          <p className="mt-1 text-xs text-slate-500">interacciones negativas</p>
+          <div className="flex items-start justify-between"><div><p className="text-sm font-medium text-slate-200">Clima</p><p className="mt-0.5 text-xs text-slate-500">Señales para revisar · todo el historial</p></div><span className="grid h-9 w-9 place-items-center rounded-lg bg-rose-500/10 text-rose-300"><AlertTriangle size={18} /></span></div>
+          <p className="mt-4 font-code text-3xl font-medium tracking-tight text-white">{data && climate.total > 0 ? `${climate.pctNeg.toFixed(1)}%` : '—'}</p>
+          <p className="mt-1 text-xs text-slate-500">interacciones negativas entre las valoradas</p><p className="mt-2 text-xs text-slate-400">{climate.total > 0 ? `${format.format(climate.negativo)} de ${format.format(climate.total)} interacciones valoradas. Revisar el contenido antes de moderar.` : 'Sin interacciones valoradas para evaluar.'}</p><p className="mt-1 text-xs text-slate-400">Sin valoración: {data ? format.format(climate.sinValoracion) : '—'}</p>
           {data && climate.total > 0 && <div className="mt-3 flex h-2 overflow-hidden rounded-full bg-slate-800" role="img" aria-label={`Positivas ${climate.positivo}, neutrales ${climate.neutral}, negativas ${climate.negativo}`}><span className="bg-emerald-500" style={{ width: `${(climate.positivo / climate.total) * 100}%` }} /><span className="bg-slate-500" style={{ width: `${(climate.neutral / climate.total) * 100}%` }} /><span className="bg-rose-500" style={{ width: `${(climate.negativo / climate.total) * 100}%` }} /></div>}
           <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-500"><span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-emerald-500" />Positivas {data ? format.format(climate.positivo) : '—'}</span><span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-slate-500" />Neutrales {data ? format.format(climate.neutral) : '—'}</span><span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-rose-500" />Negativas {data ? format.format(climate.negativo) : '—'}</span></div>
-          <button type="button" onClick={() => setActiveSection('explorar')} className="signal-link mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-blue-300 hover:text-blue-200">Ver de qué se quejan <ArrowRight size={14} /></button>
+          <button type="button" onClick={() => { setExploreSentiment('negativo'); setActiveSection('explorar') }} className="signal-link mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-blue-300 hover:text-blue-200">Revisar temas negativos <ArrowRight size={14} /></button>
         </Card>
       </div>
       <div className="metric-grid mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3">
@@ -749,7 +753,7 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
         </> : <>
           <Metric played={metricRef("Usuarios")} title="Usuarios" value={kpis?.total_usuarios ?? null} detail="Usuarios registrados" icon={<Users size={18} />} order={4} reducedMotion={reducedMotion} />
           <Metric played={metricRef("Interacciones")} title="Interacciones" value={kpis?.total_interacciones ?? null} detail="Total acumulado" icon={<MessageSquareText size={18} />} order={5} reducedMotion={reducedMotion} />
-          <Metric played={metricRef("Consentimiento")} title="Permiso de datos" value={kpis?.porcentaje_consentimiento ?? null} detail={kpis ? `${format.format(kpis.usuarios_con_consentimiento)} de ${format.format(kpis.total_usuarios)} aceptaron usar sus datos` : 'Usuarios que aceptaron usar sus datos'} icon={<LockKeyhole size={18} />} accent="amber" order={6} reducedMotion={reducedMotion} />
+          <Metric played={metricRef("Consentimiento")} title="Permiso de datos" value={kpis?.porcentaje_consentimiento ?? null} detail={kpis ? `${format.format(kpis.usuarios_con_consentimiento)} de ${format.format(kpis.total_usuarios)} autorizaron su ubicación` : 'Usuarios que autorizaron su ubicación'} icon={<LockKeyhole size={18} />} accent="amber" order={6} reducedMotion={reducedMotion} />
         </>}
       </div>
       </>}
@@ -758,10 +762,10 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
         {activeSection === 'graficas' && (data && charts
           ? <Suspense fallback={chartSkeletons}><ChartsPanel data={{ ...data, ...charts }} reducedMotion={reducedMotion} /></Suspense>
           : !error && !chartError && chartSkeletons)}
-        {activeSection === 'tiempo-real' && <Card className="chart-card live-feed-card p-5 sm:p-6 lg:col-span-2"><div className="mb-5 flex items-start justify-between"><div><h2 className="text-sm font-semibold text-slate-100">Indicadores en vivo</h2><p className="mt-1 text-xs text-slate-500">Indicadores actualizados en tiempo real</p></div><Badge tone={connected ? 'blue' : 'amber'}>{connected ? 'Conectado' : 'Reconectando'}</Badge></div><div className="grid grid-cols-2 gap-3 sm:grid-cols-4"><div className="rounded-lg border border-slate-800/80 bg-[#09111e] px-4 py-3"><p className="text-xs text-slate-500">Usuarios</p><p className="mt-1 font-code text-2xl text-white">{kpis ? format.format(kpis.total_usuarios) : '—'}</p></div><div className="rounded-lg border border-slate-800/80 bg-[#09111e] px-4 py-3"><p className="text-xs text-slate-500">Interacciones</p><p className="mt-1 font-code text-2xl text-white">{kpis ? format.format(kpis.total_interacciones) : '—'}</p></div><div className="rounded-lg border border-slate-800/80 bg-[#09111e] px-4 py-3"><p className="text-xs text-slate-500">Permiso de datos</p><p className="mt-1 font-code text-2xl text-white">{kpis ? `${kpis.porcentaje_consentimiento}%` : '—'}</p></div><div className="rounded-lg border border-slate-800/80 bg-[#09111e] px-4 py-3"><p className="text-xs text-slate-500">Ánimo general</p><p className="mt-1 font-code text-2xl text-white">{kpis ? (kpis.sentimiento_promedio > 0.15 ? 'Positivo' : kpis.sentimiento_promedio < -0.15 ? 'Negativo' : 'Neutral') : '—'}</p></div></div><p className="mt-4 flex items-center gap-2 text-xs text-slate-500"><span className={`live-indicator h-2 w-2 rounded-full ${connected ? 'bg-emerald-400' : 'bg-slate-600'}`} />Última actualización: {lastUpdate ? lastUpdate.toLocaleTimeString('es-MX') : '—'}</p></Card>}
+        {activeSection === 'tiempo-real' && <Card className="chart-card live-feed-card p-5 sm:p-6 lg:col-span-2"><div className="mb-5 flex items-start justify-between"><div><h2 className="text-sm font-semibold text-slate-100">Indicadores en vivo</h2><p className="mt-1 text-xs text-slate-500">Totales acumulados actualizados en vivo. Los análisis históricos se actualizan desde Resumen.</p></div><Badge tone={connected ? 'blue' : 'amber'}>{connected ? 'Conectado' : 'Reconectando'}</Badge></div><div className="grid grid-cols-2 gap-3 sm:grid-cols-4"><div className="rounded-lg border border-slate-800/80 bg-[#09111e] px-4 py-3"><p className="text-xs text-slate-500">Usuarios</p><p className="mt-1 font-code text-2xl text-white">{kpis ? format.format(kpis.total_usuarios) : '—'}</p></div><div className="rounded-lg border border-slate-800/80 bg-[#09111e] px-4 py-3"><p className="text-xs text-slate-500">Interacciones</p><p className="mt-1 font-code text-2xl text-white">{kpis ? format.format(kpis.total_interacciones) : '—'}</p></div><div className="rounded-lg border border-slate-800/80 bg-[#09111e] px-4 py-3"><p className="text-xs text-slate-500">Permiso de datos</p><p className="mt-1 font-code text-2xl text-white">{kpis ? `${kpis.porcentaje_consentimiento}%` : '—'}</p></div><div className="rounded-lg border border-slate-800/80 bg-[#09111e] px-4 py-3"><p className="text-xs text-slate-500">Ánimo general</p><p className="mt-1 font-code text-2xl text-white">{kpis && kpis.sentimiento_promedio !== null ? (kpis.sentimiento_promedio > 0.15 ? 'Positivo' : kpis.sentimiento_promedio < -0.15 ? 'Negativo' : 'Neutral') : '—'}</p></div></div><p className="mt-4 flex items-center gap-2 text-xs text-slate-500"><span className={`live-indicator h-2 w-2 rounded-full ${connected ? 'bg-emerald-400' : 'bg-slate-600'}`} />Última actualización: {lastUpdate ? lastUpdate.toLocaleTimeString('es-MX') : '—'}</p></Card>}
       </div>}
-      {activeSection === 'interacciones' && <InteractionsSection token={token} format={format} />}
-      {activeSection === 'explorar' && <Suspense fallback={<div className="grid min-h-[320px] place-items-center text-sm text-slate-500">Cargando…</div>}><ExploreSection token={token} reducedMotion={reducedMotion} /></Suspense>}
+      {activeSection === 'interacciones' && <InteractionsSection token={token} format={format} onChanged={() => setReload(value => value + 1)} />}
+      {activeSection === 'explorar' && <Suspense fallback={<div className="grid min-h-[320px] place-items-center text-sm text-slate-500">Cargando…</div>}><ExploreSection initialSentiment={exploreSentiment} token={token} reducedMotion={reducedMotion} /></Suspense>}
       {activeSection === 'retencion' && <RetentionSection token={token} statuses={data?.statuses ?? null} format={format} />}
       <footer className="mt-8 flex items-center justify-between border-t border-slate-800/70 pt-4 text-xs text-slate-600"><span>COMMUNITY 360</span><span>Panel de gestión de comunidad</span></footer>
       </section>
