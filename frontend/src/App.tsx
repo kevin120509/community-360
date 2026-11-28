@@ -681,7 +681,6 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
   const sections = [
     { id: 'resumen' as const, label: 'Resumen', icon: Home },
     { id: 'graficas' as const, label: 'Gráficas', icon: BarChart3 },
-    { id: 'tiempo-real' as const, label: 'Tiempo real', icon: Activity },
     { id: 'interacciones' as const, label: 'Interacciones', icon: MessageSquareText },
     { id: 'explorar' as const, label: 'Explorar', icon: SlidersHorizontal },
     { id: 'retencion' as const, label: 'Retención', icon: ShieldAlert },
@@ -703,7 +702,7 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
     <header className="dashboard-header sticky top-0 z-10 border-b border-slate-800/90 bg-[#080d18]/90 backdrop-blur-xl">
       <div className="dashboard-header-inner mx-auto flex max-w-[1440px] items-center justify-between px-4 py-4 sm:px-7 lg:px-10">
         <div className="flex items-center gap-3"><div className="grid h-9 w-9 place-items-center rounded-lg bg-blue-700 text-white"><Activity size={19} /></div><div><h1 className="text-sm font-bold tracking-[0.12em] text-white">COMMUNITY 360</h1><p className="mt-0.5 hidden text-xs text-slate-500 sm:block">Panel de comunidad</p></div></div>
-        <div className="flex items-center gap-3"><Badge tone={connected ? 'blue' : 'slate'}>{connected ? <><Wifi size={13} className="mr-1.5" />En vivo</> : <><WifiOff size={13} className="mr-1.5" />Reconectando</>}</Badge><Button variant="ghost" ariaLabel="Cerrar sesión" onClick={onLogout}><LogOut size={15} /><span className="hidden sm:inline">Cerrar sesión</span></Button></div>
+        <div className="flex items-center gap-3"><Badge tone={connected ? 'blue' : 'slate'}>{connected ? <><Wifi size={13} className="mr-1.5" />En vivo</> : <><WifiOff size={13} className="mr-1.5" />Reconectando</>}</Badge>{lastUpdate && <span className="hidden text-xs text-slate-500 lg:inline">Act. {lastUpdate.toLocaleTimeString('es-MX')}</span>}<Button variant="ghost" ariaLabel="Cerrar sesión" onClick={onLogout}><LogOut size={15} /><span className="hidden sm:inline">Cerrar sesión</span></Button></div>
       </div>
     </header>
     <div className="dashboard-layout">
@@ -757,12 +756,11 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
         </>}
       </div>
       </>}
-      {(activeSection === 'graficas' || activeSection === 'tiempo-real') && <div className="chart-grid mt-7 grid gap-4 lg:grid-cols-2">
+      {activeSection === 'graficas' && <div className="chart-grid mt-7 grid gap-4 lg:grid-cols-2">
         {activeSection === 'graficas' && chartError && <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-red-500/30 bg-red-950/30 px-4 py-3 text-sm text-red-200 lg:col-span-2"><span>{chartError}</span><button onClick={() => setChartReload(value => value + 1)} className="font-semibold text-white underline underline-offset-4">Reintentar gráficas</button></div>}
         {activeSection === 'graficas' && (data && charts
           ? <Suspense fallback={chartSkeletons}><ChartsPanel data={{ ...data, ...charts }} reducedMotion={reducedMotion} /></Suspense>
           : !error && !chartError && chartSkeletons)}
-        {activeSection === 'tiempo-real' && <Card className="chart-card live-feed-card p-5 sm:p-6 lg:col-span-2"><div className="mb-5 flex items-start justify-between"><div><h2 className="text-sm font-semibold text-slate-100">Indicadores en vivo</h2><p className="mt-1 text-xs text-slate-500">Totales acumulados actualizados en vivo. Los análisis históricos se actualizan desde Resumen.</p></div><Badge tone={connected ? 'blue' : 'amber'}>{connected ? 'Conectado' : 'Reconectando'}</Badge></div><div className="grid grid-cols-2 gap-3 sm:grid-cols-4"><div className="rounded-lg border border-slate-800/80 bg-[#09111e] px-4 py-3"><p className="text-xs text-slate-500">Usuarios</p><p className="mt-1 font-code text-2xl text-white">{kpis ? format.format(kpis.total_usuarios) : '—'}</p></div><div className="rounded-lg border border-slate-800/80 bg-[#09111e] px-4 py-3"><p className="text-xs text-slate-500">Interacciones</p><p className="mt-1 font-code text-2xl text-white">{kpis ? format.format(kpis.total_interacciones) : '—'}</p></div><div className="rounded-lg border border-slate-800/80 bg-[#09111e] px-4 py-3"><p className="text-xs text-slate-500">Permiso de datos</p><p className="mt-1 font-code text-2xl text-white">{kpis ? `${kpis.porcentaje_consentimiento}%` : '—'}</p></div><div className="rounded-lg border border-slate-800/80 bg-[#09111e] px-4 py-3"><p className="text-xs text-slate-500">Ánimo general</p><p className="mt-1 font-code text-2xl text-white">{kpis && kpis.sentimiento_promedio !== null ? (kpis.sentimiento_promedio > 0.15 ? 'Positivo' : kpis.sentimiento_promedio < -0.15 ? 'Negativo' : 'Neutral') : '—'}</p></div></div><p className="mt-4 flex items-center gap-2 text-xs text-slate-500"><span className={`live-indicator h-2 w-2 rounded-full ${connected ? 'bg-emerald-400' : 'bg-slate-600'}`} />Última actualización: {lastUpdate ? lastUpdate.toLocaleTimeString('es-MX') : '—'}</p></Card>}
       </div>}
       {activeSection === 'interacciones' && <InteractionsSection token={token} format={format} onChanged={() => setReload(value => value + 1)} />}
       {activeSection === 'explorar' && <Suspense fallback={<div className="grid min-h-[320px] place-items-center text-sm text-slate-500">Cargando…</div>}><ExploreSection initialSentiment={exploreSentiment} token={token} reducedMotion={reducedMotion} /></Suspense>}
