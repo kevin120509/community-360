@@ -2,7 +2,7 @@
 // ninguna otra sección — interés principal, plataforma principal y asistencia a
 // eventos. Importa recharts, por eso se carga en diferido (React.lazy).
 import { type CSSProperties, useEffect, useState } from 'react'
-import { Bar, BarChart, CartesianGrid, Cell, LabelList, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { Bar, BarChart, CartesianGrid, Cell, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { apiFetch, type EventosPayload } from '../lib/api'
 import { Card, ChartHeading, EmptyChart } from '../shared'
 
@@ -66,16 +66,19 @@ export default function EventsSection({ token, reducedMotion }: { token: string;
       </Card>
 
       <Card style={{ '--stagger-index': 1 } as CSSProperties} className="chart-card reveal-card p-5 sm:p-6">
-        <ChartHeading title="Plataforma principal" hint="Dónde participa la comunidad" />
-        {data && data.por_plataforma.length ? <div className="h-72">
+        <ChartHeading title="Plataforma principal" hint="De la más usada (arriba) a la menos usada (abajo)" />
+        {data && data.por_plataforma.length ? <div style={{ height: Math.max(288, data.por_plataforma.length * 44) }}>
           <ResponsiveContainer width="100%" height="100%">
-            <PieChart>
-              <Pie data={data.por_plataforma} dataKey="total" nameKey="plataforma" cx="50%" cy="50%" innerRadius={62} outerRadius={96} paddingAngle={2} isAnimationActive={!reducedMotion} animationDuration={900}>
-                {data.por_plataforma.map((_, i) => <Cell key={i} fill={PLATFORM_COLORS[i % PLATFORM_COLORS.length]} stroke="#141E19" strokeWidth={2} />)}
-              </Pie>
-              <Tooltip contentStyle={{ background: '#19251E', border: '1px solid #3E6650', borderRadius: 8, color: '#ffffff' }} labelStyle={{ color: '#ffffff', fontWeight: 600 }} itemStyle={{ color: '#ffffff' }} />
-              <Legend wrapperStyle={{ fontSize: 12, color: '#9EADA4' }} />
-            </PieChart>
+            <BarChart data={data.por_plataforma} layout="vertical" barCategoryGap="22%" margin={{ top: 0, right: 34, left: 0, bottom: 0 }}>
+              <CartesianGrid stroke="#243029" horizontal={false} />
+              <XAxis type="number" allowDecimals={false} tick={{ fill: '#75867D', fontSize: 11 }} axisLine={false} tickLine={false} />
+              <YAxis type="category" dataKey="plataforma" interval={0} width={110} tick={{ fill: '#9EADA4', fontSize: 11 }} axisLine={false} tickLine={false} />
+              <Tooltip cursor={{ fill: 'rgba(109, 219, 165,0.45)' }} contentStyle={{ background: '#19251E', border: '1px solid #3E6650', borderRadius: 8, color: '#ffffff' }} labelStyle={{ color: '#ffffff', fontWeight: 600 }} itemStyle={{ color: '#ffffff' }} />
+              <Bar dataKey="total" name="Usuarios" isAnimationActive={!reducedMotion} animationDuration={900} animationEasing="ease-out" radius={[0, 6, 6, 0]}>
+                {data.por_plataforma.map((_, i) => <Cell key={i} fill={PLATFORM_COLORS[i % PLATFORM_COLORS.length]} />)}
+                <LabelList dataKey="total" position="right" fill="#CFF3E0" fontSize={11} />
+              </Bar>
+            </BarChart>
           </ResponsiveContainer>
         </div> : <EmptyChart loaded={!!data} />}
       </Card>

@@ -51,14 +51,18 @@ export type EventosPayload = {
   }
 }
 
-// Vista "Calidad de datos": cobertura de la carga ETL.
+// Vista "Calidad de datos": cobertura de la carga ETL (última corrida).
 export type CalidadPayload = {
   totales: {
     recibidos: number
     aceptados: number
-    transformados: number
     rechazados: number
     porcentaje_aceptacion: number
+  }
+  limpieza: {
+    duplicados_eliminados: number
+    nulos_normalizados: number
+    sin_ubicacion_por_consentimiento: number
   }
   rechazos_por_motivo: { motivo: string; total: number }[]
 }

@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Fase 4 - Consultas agregadas para el dashboard. Todas exigen token (JWT).
 Modelo normalizado (3NF): se hace JOIN a los catalogos para agrupar por nombre."""
+import json
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -187,29 +188,58 @@ def eventos():
 
 @router.get("/calidad")
 def calidad():
-    """Calidad de la carga (ETL): cuantos registros se recibieron, aceptaron,
-    transformaron y rechazaron, y por que se rechazaron. Datos reales de
-    bitacora_carga y cuarentena_interacciones. Solo lectura."""
-    totales = db.fetch_one(
-        """SELECT
-             COALESCE(sum(registros_recibidos), 0)     AS recibidos,
-             COALESCE(sum(registros_aceptados), 0)     AS aceptados,
-             COALESCE(sum(registros_transformados), 0) AS transformados,
-             COALESCE(sum(registros_rechazados), 0)    AS rechazados
-           FROM bitacora_carga"""
+    """Calidad de la carga (ETL): cuantos registros se recibieron, aceptaron y
+    rechazaron, que se limpio y por que se rechazaron. Datos reales de
+    bitacora_carga y cuarentena_interacciones. Solo lectura.
+
+    bitacora_carga ACUMULA todas las corridas del ETL (no se trunca), asi que se
+    toma solo la ultima corrida de cada archivo (usuarios e interacciones) para
+    que los numeros cuadren con los datos cargados y con la cuarentena."""
+    filas = db.fetch_all(
+        """SELECT DISTINCT ON (archivo)
+                  archivo, registros_recibidos, registros_aceptados,
+                  registros_rechazados, detalle_calidad
+           FROM bitacora_carga
+           ORDER BY archivo, fecha_proceso DESC NULLS LAST"""
     )
+    recibidos = sum((f["registros_recibidos"] or 0) for f in filas)
+    aceptados = sum((f["registros_aceptados"] or 0) for f in filas)
+    rechazados = sum((f["registros_rechazados"] or 0) for f in filas)
+
+    # Detalle de limpieza agregado desde detalle_calidad (jsonb) de la ultima corrida.
+    duplicados = nulos = sin_ubicacion = 0
+    for f in filas:
+        detalle = f.get("detalle_calidad") or {}
+        if isinstance(detalle, str):
+            try:
+                detalle = json.loads(detalle)
+            except (ValueError, TypeError):
+                detalle = {}
+        duplicados += detalle.get("duplicados_eliminados", 0) or 0
+        nulos += detalle.get("nulos_normalizados", 0) or 0
+        sin_ubicacion += detalle.get("usuarios_sin_ubicacion_por_consentimiento", 0) or 0
+        sin_ubicacion += detalle.get("interacciones_sin_ubicacion_por_consentimiento", 0) or 0
+
     rechazos = db.fetch_all(
         """SELECT COALESCE(motivo, '(sin motivo)') AS motivo, count(*) AS total
            FROM cuarentena_interacciones
            GROUP BY COALESCE(motivo, '(sin motivo)')
            ORDER BY total DESC"""
     )
-    recibidos = totales["recibidos"] or 0
-    aceptados = totales["aceptados"] or 0
-    totales["porcentaje_aceptacion"] = (
-        round(100 * aceptados / recibidos, 1) if recibidos else 0
-    )
-    return {"totales": totales, "rechazos_por_motivo": rechazos}
+    return {
+        "totales": {
+            "recibidos": recibidos,
+            "aceptados": aceptados,
+            "rechazados": rechazados,
+            "porcentaje_aceptacion": round(100 * aceptados / recibidos, 1) if recibidos else 0,
+        },
+        "limpieza": {
+            "duplicados_eliminados": duplicados,
+            "nulos_normalizados": nulos,
+            "sin_ubicacion_por_consentimiento": sin_ubicacion,
+        },
+        "rechazos_por_motivo": rechazos,
+    }
 
 
 @router.get("/explorar")

@@ -13,3 +13,12 @@ const topicLabels: Record<string, string> = {
 export function formatTopic(value: string): string {
   return topicLabels[value] ?? value
 }
+
+// Motivos de rechazo del ETL -> texto claro para la sección Calidad de datos.
+const motivoLabels: Record<string, string> = {
+  'id_usuario inexistente en el padrón': 'El usuario de la interacción no existe en el padrón',
+}
+
+export function formatMotivo(value: string): string {
+  return motivoLabels[value] ?? value
+}
