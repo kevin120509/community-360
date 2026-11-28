@@ -1,4 +1,4 @@
-# Blueprint de Render para el backend (FastAPI + WebSockets) de COMMUNITY 360.
+# Blueprint de Render para el backend FastAPI de COMMUNITY 360.
 # En Render: New > Blueprint > conectar este repositorio. Render leerá este archivo
 # y pedirá capturar los valores marcados como "sync: false" (los secretos), que
 # NO viven en el repositorio. Cópialos desde tu archivo .env local.

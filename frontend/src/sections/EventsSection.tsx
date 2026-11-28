@@ -1,101 +1,70 @@
-// Sección "Eventos": muestra datos REALES de los usuarios que no aparecen en
-// ninguna otra sección — interés principal, plataforma principal y asistencia a
-// eventos. Importa recharts, por eso se carga en diferido (React.lazy).
-import { type CSSProperties, useEffect, useState } from 'react'
-import { Bar, BarChart, CartesianGrid, Cell, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { apiFetch, type EventosPayload } from '../lib/api'
-import { Card, ChartHeading, EmptyChart } from '../shared'
+import { useEffect, useState } from 'react'
+import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { apiFetch } from '../lib/api'
+import { Button, Card, formatChartDate } from '../shared'
 
-const PLATFORM_COLORS = ['#6DDBA5', '#3E6650', '#A78BFA', '#60A5FA', '#F4B860', '#E78080', '#75867D']
-
-const asistenciaLabel: Record<string, string> = {
-  ninguno: 'Ningún evento',
-  pocos: '1 a 2 eventos',
-  varios: '3 a 5 eventos',
-  muchos: '6 o más eventos',
+type Interest = { interes: string; usuarios: number; con_asistencia: number; porcentaje_con_asistencia: number; asistencias: number }
+type Payload = {
+  por_interes: Interest[]
+  por_plataforma: { plataforma: string; usuarios: number }[]
+  asistencia: { usuarios: number; asistencias: number; con_asistencia: number; sin_consentimiento: number; ninguno: number; pocos: number; varios: number; muchos: number; sin_dato: number }
+  region_autorizada: { pais: string; usuarios: number }[]
+  actividad_eventos: { meta: { desde: string; hasta_exclusivo: string }; diario: { fecha: string; conversaciones: number; rsvp: number }[]; nota: string }
 }
+const inputClass = 'interaction-filter-control'
+const tramos = [
+  { key: 'ninguno', label: 'Ninguno' }, { key: 'pocos', label: '1 a 2' },
+  { key: 'varios', label: '3 a 5' }, { key: 'muchos', label: '6 o más' },
+] as const
 
 export default function EventsSection({ token, reducedMotion }: { token: string; reducedMotion: boolean }) {
-  const [data, setData] = useState<EventosPayload | null>(null)
+  const [tab, setTab] = useState<'intereses' | 'asistencia' | 'difusion' | 'actividad' | 'region'>('intereses')
+  const [interest, setInterest] = useState('')
+  const [platform, setPlatform] = useState('')
+  const [attendance, setAttendance] = useState('')
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
+  const [catalog, setCatalog] = useState<Payload | null>(null)
+  const [data, setData] = useState<Payload | null>(null)
+  const [all, setAll] = useState(false)
+  const [attendanceMode, setAttendanceMode] = useState<'personas' | 'asistencias'>('personas')
+  const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [reload, setReload] = useState(0)
-
+  const [retry, setRetry] = useState(0)
   useEffect(() => {
+    if (from && to && from >= to) { setError('La fecha final debe ser posterior a la inicial.'); setLoading(false); return }
     const controller = new AbortController()
-    const init = { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]) }
-    setError('')
-    apiFetch<EventosPayload>('/dashboard/eventos', token, init)
-      .then(payload => { if (!controller.signal.aborted) setData(payload) })
-      .catch(reason => { if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : 'No se pudieron cargar los eventos.') })
+    const params = new URLSearchParams()
+    if (interest) params.set('interes', interest)
+    if (platform) params.set('plataforma', platform)
+    if (attendance) params.set('asistencia', attendance)
+    if (from) params.set('desde', from)
+    if (to) params.set('hasta_exclusivo', to)
+    setLoading(true); setError('')
+    apiFetch<Payload>(`/dashboard/v2/eventos?${params}`, token, { signal: controller.signal })
+      .then(result => { if (!controller.signal.aborted) { setData(result); if (!interest && !platform && !attendance) setCatalog(result) } })
+      .catch(reason => { if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : 'No se pudieron cargar Eventos.') })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
-  }, [token, reload])
-
-  const asistencia = data?.asistencia
-  const tramos = asistencia
-    ? (['ninguno', 'pocos', 'varios', 'muchos'] as const).map(clave => ({ clave, label: asistenciaLabel[clave], total: asistencia[clave] ?? 0 }))
-    : []
-  const maxTramo = Math.max(1, ...tramos.map(t => t.total))
-
-  return <div className="mt-7">
-    <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-      <div>
-        <p className="section-eyebrow text-sm text-emerald-300">COMMUNITY 360 <span aria-hidden="true">/</span> EVENTOS</p>
-        <h2 className="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-3xl">Intereses, plataformas y asistencia</h2>
-        <p className="mt-2 max-w-2xl text-sm text-slate-400">Perfil real de los miembros: por qué temas se interesan, en qué plataforma participan y cuántos eventos han asistido. Datos de la base, sin repetir otras secciones.</p>
-      </div>
-      <button type="button" onClick={() => setReload(v => v + 1)} className="text-xs font-semibold text-emerald-300 hover:text-emerald-200">Actualizar</button>
-    </div>
-
-    {error && <div role="alert" className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-500/30 bg-red-950/30 px-4 py-3 text-sm text-red-200"><span>{error}</span><button onClick={() => setReload(v => v + 1)} className="font-semibold text-white underline underline-offset-4">Reintentar</button></div>}
-
-    <div className="chart-grid grid gap-4 lg:grid-cols-2">
-      <Card style={{ '--stagger-index': 0 } as CSSProperties} className="chart-card reveal-card p-5 sm:p-6">
-        <ChartHeading title="Usuarios por interés principal" hint="A qué tema está más orientado cada miembro" />
-        {data && data.por_interes.length ? <div style={{ height: Math.max(288, data.por_interes.length * 40) }}>
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={data.por_interes} layout="vertical" barCategoryGap="22%" margin={{ top: 0, right: 34, left: 0, bottom: 0 }}>
-              <defs><linearGradient id="interesBar" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#6DDBA5" /><stop offset="100%" stopColor="#2B4D3A" /></linearGradient></defs>
-              <CartesianGrid stroke="#243029" horizontal={false} />
-              <XAxis type="number" allowDecimals={false} tick={{ fill: '#75867D', fontSize: 11 }} axisLine={false} tickLine={false} />
-              <YAxis type="category" dataKey="interes" interval={0} width={150} tick={{ fill: '#9EADA4', fontSize: 11 }} axisLine={false} tickLine={false} />
-              <Tooltip cursor={{ fill: 'rgba(109, 219, 165,0.45)' }} contentStyle={{ background: '#19251E', border: '1px solid #3E6650', borderRadius: 8, color: '#ffffff' }} labelStyle={{ color: '#ffffff', fontWeight: 600 }} itemStyle={{ color: '#ffffff' }} />
-              <Bar dataKey="total" name="Usuarios" fill="url(#interesBar)" isAnimationActive={!reducedMotion} animationDuration={900} animationEasing="ease-out" radius={[0, 6, 6, 0]}><LabelList dataKey="total" position="right" fill="#CFF3E0" fontSize={11} /></Bar>
-            </BarChart>
-          </ResponsiveContainer>
-        </div> : <EmptyChart loaded={!!data} />}
-      </Card>
-
-      <Card style={{ '--stagger-index': 1 } as CSSProperties} className="chart-card reveal-card p-5 sm:p-6">
-        <ChartHeading title="Plataforma principal" hint="De la más usada (arriba) a la menos usada (abajo)" />
-        {data && data.por_plataforma.length ? <div style={{ height: Math.max(288, data.por_plataforma.length * 44) }}>
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={data.por_plataforma} layout="vertical" barCategoryGap="22%" margin={{ top: 0, right: 34, left: 0, bottom: 0 }}>
-              <CartesianGrid stroke="#243029" horizontal={false} />
-              <XAxis type="number" allowDecimals={false} tick={{ fill: '#75867D', fontSize: 11 }} axisLine={false} tickLine={false} />
-              <YAxis type="category" dataKey="plataforma" interval={0} width={110} tick={{ fill: '#9EADA4', fontSize: 11 }} axisLine={false} tickLine={false} />
-              <Tooltip cursor={{ fill: 'rgba(109, 219, 165,0.45)' }} contentStyle={{ background: '#19251E', border: '1px solid #3E6650', borderRadius: 8, color: '#ffffff' }} labelStyle={{ color: '#ffffff', fontWeight: 600 }} itemStyle={{ color: '#ffffff' }} />
-              <Bar dataKey="total" name="Usuarios" isAnimationActive={!reducedMotion} animationDuration={900} animationEasing="ease-out" radius={[0, 6, 6, 0]}>
-                {data.por_plataforma.map((_, i) => <Cell key={i} fill={PLATFORM_COLORS[i % PLATFORM_COLORS.length]} />)}
-                <LabelList dataKey="total" position="right" fill="#CFF3E0" fontSize={11} />
-              </Bar>
-            </BarChart>
-          </ResponsiveContainer>
-        </div> : <EmptyChart loaded={!!data} />}
-      </Card>
-
-      <Card style={{ '--stagger-index': 2 } as CSSProperties} className="reveal-card p-5 sm:p-6 lg:col-span-2">
-        <ChartHeading title="Asistencia a eventos" hint="Cuántos eventos han asistido los miembros (dato real de cada usuario)" />
-        {asistencia ? <>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {tramos.map(({ clave, label, total }) => <div key={clave} className="rounded-xl border border-slate-800/80 bg-[#19251E] p-4">
-              <p className="font-code text-2xl font-semibold text-white">{total.toLocaleString('es-MX')}</p>
-              <p className="mt-1 text-xs text-slate-400">{label}</p>
-              <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-slate-800"><span className="block h-full rounded-full bg-emerald-500" style={{ width: `${(total / maxTramo) * 100}%` }} /></div>
-            </div>)}
-          </div>
-          <p className="mt-4 text-sm text-slate-400">En total se registran <span className="font-semibold text-emerald-300">{asistencia.total_asistencias.toLocaleString('es-MX')}</span> asistencias a eventos, con un promedio de <span className="font-semibold text-emerald-300">{asistencia.promedio ?? 0}</span> por usuario.</p>
-        </> : <EmptyChart loaded={!!data} />}
-      </Card>
-    </div>
+  }, [token, interest, platform, attendance, from, to, retry])
+  const maxInterest = Math.max(1, ...(data?.por_interes ?? []).map(row => row.usuarios))
+  const maxPlatform = Math.max(1, ...(data?.por_plataforma ?? []).map(row => row.usuarios))
+  const maxRegion = Math.max(1, ...(data?.region_autorizada ?? []).map(row => row.usuarios))
+  const maxAttendance = Math.max(1, ...(data?.por_interes ?? []).map(row => attendanceMode === 'personas' ? row.con_asistencia : row.asistencias))
+  const locationCount = (data?.region_autorizada ?? []).reduce((sum, row) => sum + row.usuarios, 0)
+  const activity = data?.actividad_eventos
+  return <div className="space-y-5">
+    <div><h2 className="text-2xl font-semibold text-white">Eventos</h2><p className="mt-2 text-sm text-slate-400">Intereses y asistencia histórica del padrón; las conversaciones y RSVP pertenecen al periodo de interacción.</p></div>
+    <Card className="flex flex-wrap gap-3 p-5"><label className="text-xs text-slate-300">Interés<select className={inputClass} value={interest} onChange={e => setInterest(e.target.value)}><option value="">Todos</option>{catalog?.por_interes.filter(x => x.interes !== '(sin dato)').map(x => <option key={x.interes}>{x.interes}</option>)}</select></label><label className="text-xs text-slate-300">Plataforma<select className={inputClass} value={platform} onChange={e => setPlatform(e.target.value)}><option value="">Todas</option>{catalog?.por_plataforma.filter(x => x.plataforma !== '(sin dato)').map(x => <option key={x.plataforma}>{x.plataforma}</option>)}</select></label><label className="text-xs text-slate-300">Asistencia<select className={inputClass} value={attendance} onChange={e => setAttendance(e.target.value)}><option value="">Todos</option>{tramos.map(x => <option key={x.key} value={x.key}>{x.label}</option>)}</select></label><div className="self-end"><Button variant="ghost" onClick={() => { setInterest(''); setPlatform(''); setAttendance('') }}>Limpiar</Button></div></Card>
+    {error && <p role="alert" className="text-sm text-red-300">{error} <button className="underline" onClick={() => setRetry(x => x + 1)}>Reintentar</button></p>}{loading && <p role="status" className="text-sm text-slate-400">Cargando Eventos…</p>}
+    {data && !loading && !error && <>
+      <div className="grid gap-4 sm:grid-cols-3"><Card className="p-5"><p className="text-sm text-slate-400">Usuarios en la selección</p><p className="mt-2 text-3xl text-white">{data.asistencia.usuarios.toLocaleString('es-MX')}</p></Card><Card className="p-5"><p className="text-sm text-slate-400">Con asistencia previa</p><p className="mt-2 text-3xl text-white">{data.asistencia.con_asistencia.toLocaleString('es-MX')}</p></Card><Card className="p-5"><p className="text-sm text-slate-400">Asistencias históricas declaradas</p><p className="mt-2 text-3xl text-white">{data.asistencia.asistencias.toLocaleString('es-MX')}</p></Card></div>
+      <div role="tablist" aria-label="Vistas de eventos" className="flex flex-wrap gap-2">{(['intereses', 'asistencia', 'difusion', 'actividad', 'region'] as const).map(x => <button role="tab" aria-selected={tab === x} key={x} onClick={() => setTab(x)} className={`quick-question-chip ${tab === x ? 'is-active' : ''}`}>{({ intereses: 'Intereses', asistencia: 'Asistencia', difusion: 'Difusión', actividad: 'Actividad', region: 'Región' })[x]}</button>)}</div>
+      {tab === 'intereses' && <Card className="p-5"><div className="mb-4 flex justify-between gap-3"><h3 className="text-sm font-semibold text-white">Interés principal declarado</h3><button className="text-xs text-emerald-300 underline" onClick={() => setAll(!all)}>{all ? 'Ver cinco' : 'Ver todos'}</button></div><div className="space-y-3">{data.por_interes.slice(0, all ? undefined : 5).map(row => <div key={row.interes}><div className="mb-1 flex justify-between gap-2 text-sm text-slate-300"><span>{row.interes}</span><span>{row.usuarios}</span></div><div className="h-2 rounded-full bg-slate-800"><div className="h-2 rounded-full bg-emerald-500" style={{ width: `${100 * row.usuarios / maxInterest}%` }} /></div></div>)}</div>{!data.por_interes.length && <p className="text-sm text-slate-400">Sin resultados.</p>}</Card>}
+      {tab === 'asistencia' && <Card className="p-5"><div className="mb-4 flex flex-wrap items-center justify-between gap-3"><h3 className="text-sm font-semibold text-white">Asistencia previa por interés</h3><select className={inputClass} aria-label="Medida de asistencia" value={attendanceMode} onChange={e => setAttendanceMode(e.target.value as typeof attendanceMode)}><option value="personas">Personas con asistencia</option><option value="asistencias">Asistencias acumuladas</option></select></div><div className="space-y-3">{data.por_interes.map(row => { const value = attendanceMode === 'personas' ? row.con_asistencia : row.asistencias; return <div key={row.interes}><div className="mb-1 flex justify-between gap-3 text-sm text-slate-300"><span>{row.interes}</span><span>{attendanceMode === 'personas' ? `${value} de ${row.usuarios} (${row.porcentaje_con_asistencia}%)` : value}</span></div><div className="h-2 rounded-full bg-slate-800"><div className="h-2 rounded-full bg-amber-400" style={{ width: `${100 * value / maxAttendance}%` }} /></div></div> })}</div><p className="mt-4 text-xs text-slate-400">Sin dato de asistencia: {data.asistencia.sin_dato}. La asistencia declarada no predice aforo.</p></Card>}
+      {tab === 'difusion' && <Card className="p-5"><h3 className="mb-4 text-sm font-semibold text-white">Plataforma principal {interest ? `de ${interest}` : 'de la selección'}</h3><div className="space-y-3">{data.por_plataforma.map(row => <div key={row.plataforma}><div className="mb-1 flex justify-between gap-3 text-sm text-slate-300"><span>{row.plataforma}</span><span>{row.usuarios}</span></div><div className="h-2 rounded-full bg-slate-800"><div className="h-2 rounded-full bg-emerald-500" style={{ width: `${100 * row.usuarios / maxPlatform}%` }} /></div></div>)}</div>{!data.por_plataforma.length && <p className="text-sm text-slate-400">Sin resultados.</p>}<p className="mt-4 text-xs text-slate-400">Plataforma principal declarada por el usuario; no es el canal de interacciones.</p></Card>}
+      {tab === 'actividad' && activity && <Card className="p-5"><div className="flex flex-wrap gap-3"><label className="text-xs text-slate-300">Desde<input className={inputClass} type="date" value={from} onChange={e => setFrom(e.target.value)} /></label><label className="text-xs text-slate-300">Hasta (exclusivo)<input className={inputClass} type="date" value={to} onChange={e => setTo(e.target.value)} /></label><div className="self-end"><Button variant="ghost" onClick={() => { setFrom(''); setTo('') }}>Restablecer periodo</Button></div></div><h3 className="mt-6 text-sm font-semibold text-white">Conversaciones sobre eventos y RSVP por día</h3><p className="mt-1 text-xs text-slate-400">{activity.meta.desde} al {activity.meta.hasta_exclusivo}, UTC; fin exclusivo. {activity.nota}</p><div className="mt-5 h-72"><ResponsiveContainer width="100%" height="100%"><LineChart data={activity.diario}><CartesianGrid stroke="#243029" vertical={false} /><XAxis dataKey="fecha" tickFormatter={formatChartDate} tick={{ fill: '#9EADA4', fontSize: 11 }} minTickGap={20} /><YAxis allowDecimals={false} tick={{ fill: '#9EADA4', fontSize: 11 }} /><Tooltip /><Line type="linear" dataKey="conversaciones" name="Conversaciones de eventos" stroke="#6DDBA5" strokeWidth={2} dot={false} isAnimationActive={!reducedMotion} /><Line type="linear" dataKey="rsvp" name="RSVP registrados" stroke="#F4B860" strokeWidth={2} dot={false} isAnimationActive={!reducedMotion} /></LineChart></ResponsiveContainer></div><p className="mt-3 text-xs text-slate-400">Conversaciones: {activity.diario.reduce((sum, row) => sum + row.conversaciones, 0)}. RSVP: {activity.diario.reduce((sum, row) => sum + row.rsvp, 0)}. Un RSVP no confirma asistencia.</p></Card>}
+      {tab === 'region' && <Card className="p-5"><h3 className="mb-2 text-sm font-semibold text-white">País con ubicación autorizada</h3><p className="mb-4 text-xs text-slate-400">Cobertura: {locationCount} de {data.asistencia.usuarios} usuarios seleccionados. Sin consentimiento: {data.asistencia.sin_consentimiento}. Sin coordenadas ni ubicaciones individuales.</p><div className="space-y-3">{data.region_autorizada.map(row => <div key={row.pais}><div className="mb-1 flex justify-between gap-3 text-sm text-slate-300"><span>{row.pais}</span><span>{row.usuarios} usuarios</span></div><div className="h-2 rounded-full bg-slate-800"><div className="h-2 rounded-full bg-emerald-500" style={{ width: `${100 * row.usuarios / maxRegion}%` }} /></div></div>)}</div>{!data.region_autorizada.length && <p className="text-sm text-slate-400">No hay ubicación autorizada para esta selección.</p>}</Card>}
+    </>}
   </div>
 }

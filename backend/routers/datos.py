@@ -50,13 +50,13 @@ _JOINS_USUARIO = (
     " LEFT JOIN intereses it ON it.id = u.id_interes"
     " LEFT JOIN plataformas pl ON pl.id = u.id_plataforma"
     " LEFT JOIN estatus_usuario est ON est.id = u.id_estatus"
-    " LEFT JOIN ubicacion_usuario lu ON lu.id_usuario = u.id_usuario"
+    " LEFT JOIN ubicacion_usuario lu ON lu.id_usuario = u.id_usuario AND u.consentimiento_datos = TRUE"
     " LEFT JOIN paises p ON p.id = lu.id_pais"
 )
 _SELECT_USUARIO = (
     "u.id_usuario, u.alias, re.nombre AS rango_edad, it.nombre AS interes_principal,"
     " pl.nombre AS plataforma_principal, u.es_artista, est.nombre AS estatus,"
-    " u.consentimiento_datos, u.ultima_actividad, p.nombre AS pais"
+    " u.consentimiento_datos, u.ultima_actividad, u.fecha_ingreso, p.nombre AS pais"
 )
 
 # Lista blanca de estatus por los que se puede FILTRAR en /datos/usuarios.
@@ -67,7 +67,8 @@ _ESTATUS_PERMITIDOS = ("activo", "en_riesgo", "inactivo")
 # diccionario fijo, nunca del usuario, asi que es seguro interpolarla).
 _ORDENES_USUARIO = {
     "id": "u.id_usuario",
-    "ultima_actividad": "u.ultima_actividad ASC NULLS FIRST",
+    "ultima_actividad": "u.ultima_actividad ASC NULLS LAST, u.id_usuario",
+    "fecha_ingreso": "u.fecha_ingreso ASC NULLS LAST, u.id_usuario",
 }
 
 # Lista blanca de catalogos editables: campo de entrada -> (tabla, col_id, col_fk).
@@ -163,10 +164,10 @@ def _armar_filtros_interacciones(
         condiciones.append("tm.nombre ILIKE %s")
         params.append("%" + tema + "%")
     if desde is not None:
-        condiciones.append("i.fecha_hora >= %s")
+        condiciones.append("i.fecha_hora >= (%s::date::timestamp AT TIME ZONE 'UTC')")
         params.append(desde)
     if hasta is not None:
-        condiciones.append("i.fecha_hora < (%s::date + INTERVAL '1 day')")
+        condiciones.append("i.fecha_hora < ((%s::date + INTERVAL '1 day') AT TIME ZONE 'UTC')")
         params.append(hasta)
     return (" WHERE " + " AND ".join(condiciones) if condiciones else "", tuple(params))
 
@@ -181,6 +182,8 @@ def listar_usuarios(
     orden: str = Query(
         None, description="Orden opcional: ultima_actividad (ausentes primero)"
     ),
+    q: str = Query(None, max_length=100, description="Alias o ID"),
+    interes: str = Query(None, max_length=100),
 ):
     """Lista de usuarios (con su pais si dieron consentimiento), paginada.
 
@@ -199,17 +202,23 @@ def listar_usuarios(
             detail="orden debe ser uno de: " + ", ".join(_ORDENES_USUARIO),
         )
 
+    conditions, params = [], []
     if estatus is not None:
-        total = db.fetch_one(
-            "SELECT count(*) AS total FROM usuarios u"
-            " LEFT JOIN estatus_usuario est ON est.id = u.id_estatus"
-            " WHERE est.nombre = %s",
-            (estatus,),
-        )["total"]
-        where_sql, params_filtro = " WHERE est.nombre = %s", (estatus,)
-    else:
-        total = db.fetch_one("SELECT count(*) AS total FROM usuarios")["total"]
-        where_sql, params_filtro = "", ()
+        conditions.append("est.nombre = %s")
+        params.append(estatus)
+    if q:
+        conditions.append("(u.alias ILIKE %s OR u.id_usuario ILIKE %s)")
+        escaped = q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        params.extend((f"%{escaped}%", f"%{escaped}%"))
+    if interes:
+        conditions.append("it.nombre = %s")
+        params.append(interes)
+    where_sql = " WHERE " + " AND ".join(conditions) if conditions else ""
+    params_filtro = tuple(params)
+    total = db.fetch_one(
+        "SELECT count(*) AS total FROM usuarios u" + _JOINS_USUARIO + where_sql,
+        params_filtro,
+    )["total"]
 
     datos = db.fetch_all(
         "SELECT " + _SELECT_USUARIO + " FROM usuarios u" + _JOINS_USUARIO + where_sql +
@@ -228,21 +237,66 @@ def listar_interacciones(
     tema: str = Query(None),
     desde: date = Query(None),
     hasta: date = Query(None),
+    hasta_exclusivo: date = Query(None),
+    canal: str = Query(None, max_length=100),
+    tipo: str = Query(None, max_length=100),
+    usuario: str = Query(None, max_length=100),
+    tema_exacto: str = Query(None, max_length=100),
 ):
     """Lista de interacciones con el nombre de cada catalogo, paginada."""
+    if desde and hasta_exclusivo and desde >= hasta_exclusivo:
+        raise HTTPException(status_code=400, detail="hasta_exclusivo debe ser posterior a desde")
+    if hasta and hasta_exclusivo:
+        raise HTTPException(status_code=400, detail="Usa hasta o hasta_exclusivo, no ambos")
     where_sql, filtro_params = _armar_filtros_interacciones(
         dispositivo, sentimiento, tema, desde, hasta
     )
+    extra, extra_params = [], []
+    if canal:
+        extra.append("c.nombre = %s")
+        extra_params.append(canal)
+    if tipo:
+        extra.append("tp.nombre = %s")
+        extra_params.append(tipo)
+    if usuario:
+        extra.append("(i.id_usuario ILIKE %s OR u.alias ILIKE %s)")
+        escaped = usuario.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        extra_params.extend((f"%{escaped}%", f"%{escaped}%"))
+    if tema_exacto:
+        extra.append("tm.nombre = %s")
+        extra_params.append(tema_exacto)
+    if hasta_exclusivo:
+        extra.append("i.fecha_hora < (%s::date::timestamp AT TIME ZONE 'UTC')")
+        extra_params.append(hasta_exclusivo)
+    if extra:
+        where_sql += (" AND " if where_sql else " WHERE ") + " AND ".join(extra)
+        filtro_params += tuple(extra_params)
+    user_join = " LEFT JOIN usuarios u ON u.id_usuario = i.id_usuario"
     total = db.fetch_one(
-        "SELECT count(*) AS total FROM interacciones i" + _JOINS_INTERACCIONES + where_sql,
+        "SELECT count(*) AS total FROM interacciones i" + _JOINS_INTERACCIONES + user_join + where_sql,
         filtro_params,
     )["total"]
     datos = db.fetch_all(
-        "SELECT " + _SELECT_INTERACCION + " FROM interacciones i" + _JOINS_INTERACCIONES +
-        where_sql + " ORDER BY i.fecha_hora DESC NULLS LAST LIMIT %s OFFSET %s",
+        "SELECT " + _SELECT_INTERACCION + ", u.alias AS alias_usuario FROM interacciones i" + _JOINS_INTERACCIONES + user_join +
+        where_sql + " ORDER BY i.fecha_hora DESC NULLS LAST, i.id_interaccion LIMIT %s OFFSET %s",
         filtro_params + (limit, offset),
     )
     return {"total": total, "limit": limit, "offset": offset, "datos": datos}
+
+
+@router.get("/interaccion/{id_interaccion}")
+def obtener_interaccion(id_interaccion: str):
+    """Detalle de una interacción sin datos geográficos ni cuarentena."""
+    detalle = db.fetch_one(
+        "SELECT " + _SELECT_INTERACCION + ", i.texto, u.alias AS alias_usuario "
+        "FROM interacciones i" + _JOINS_INTERACCIONES +
+        " LEFT JOIN usuarios u ON u.id_usuario = i.id_usuario "
+        "WHERE i.id_interaccion = %s",
+        (id_interaccion,),
+    )
+    if detalle is None:
+        raise HTTPException(status_code=404, detail="Interacción no encontrada")
+    return {"detalle": detalle}
 
 
 @router.get("/usuario/{id_usuario}")

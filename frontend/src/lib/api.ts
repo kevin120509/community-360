@@ -1,11 +1,8 @@
-// En desarrollo apunta al backend local; en producción (Vercel) se definen
-// VITE_API_URL y VITE_WS_URL con la dirección pública del backend desplegado.
+// En desarrollo apunta al backend local; en producción VITE_API_URL define
+// la dirección pública del backend desplegado.
 const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env ?? {}
 // Vite reenvía /api a Render en desarrollo; las URLs explícitas conservan prioridad.
 export const API_URL = env.VITE_API_URL?.trim() || (env.DEV ? '/api' : 'http://localhost:8000')
-const socketBase = new URL(API_URL, window.location.origin)
-socketBase.protocol = socketBase.protocol === 'https:' ? 'wss:' : 'ws:'
-export const WS_URL = env.VITE_WS_URL?.trim() || socketBase.toString().replace(/\/$/, '')
 
 export type Kpis = {
   participantes_30d?: number
@@ -32,6 +29,7 @@ export type UsuarioRow = {
   estatus: string
   consentimiento_datos: boolean
   ultima_actividad: string | null
+  fecha_ingreso: string | null
   pais: string
 }
 export type ExploreGroupBy = 'tema' | 'canal' | 'tipo' | 'idioma' | 'dispositivo' | 'sentimiento'
@@ -68,8 +66,9 @@ export type CalidadPayload = {
 }
 
 export type Interaction = {
-  id_interaccion: number
+  id_interaccion: string
   id_usuario: string | number
+  alias_usuario?: string
   fecha_hora: string
   canal: string
   tipo: string

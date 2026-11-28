@@ -1,42 +1,18 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
-import { Activity, AlertTriangle, ArrowRight, ArrowUpRight, BarChart3, CalendarDays, Database, Home, LockKeyhole, LogOut, MessageSquareText, ShieldAlert, SlidersHorizontal, TrendingDown, TrendingUp, Users, Wifi, WifiOff } from 'lucide-react'
-import { API_URL, apiFetch, type EstatusRow, type Interaction, type Kpis, type SentimientoRow, type UsuarioRow, WS_URL } from './lib/api'
-import { Badge, Button, Card, ChartSkeleton, QuickQuestionRow, type DashboardPayload, type ChartPayload, type DeviceOption } from './shared'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react'
+import { Activity, AlertTriangle, ArrowRight, ArrowUpRight, BarChart3, CalendarDays, Database, Home, LockKeyhole, LogOut, ShieldAlert } from 'lucide-react'
+import { API_URL, apiFetch, type EstatusRow, type Interaction, type UsuarioRow } from './lib/api'
+import { Badge, Button, Card, ChartSkeleton, type DashboardPayload } from './shared'
 
 // --- Cálculos de las 3 señales del Resumen (puros, se derivan de los datos ya cargados) ---
 const DAY_MS = 86_400_000
 
-// Actividad del periodo: interacciones de los últimos 30 días (hasta la fecha más
-// reciente registrada) y su variación contra los 30 días previos.
+// Actividad del periodo: la API V2 entrega 30 fechas continuas hasta el último registro.
 function computeActivity(dates: { fecha: string; total: number }[]) {
-  if (!dates.length) return { current: 0, previous: 0, delta: null as number | null, period: null as string | null }
-  const parsed = dates
-    .map(row => ({ time: new Date(`${row.fecha}T00:00:00Z`).getTime(), total: row.total }))
-    .filter(row => !Number.isNaN(row.time))
-  if (!parsed.length) return { current: 0, previous: 0, delta: null, period: null }
-  const maxTime = Math.max(...parsed.map(row => row.time))
-  const startCurrent = maxTime - 29 * DAY_MS
-  const startPrev = maxTime - 59 * DAY_MS
-  let current = 0
-  let previous = 0
-  for (const row of parsed) {
-    if (row.time >= startCurrent && row.time <= maxTime) current += row.total
-    else if (row.time >= startPrev && row.time < startCurrent) previous += row.total
-  }
-  const delta = previous > 0 ? ((current - previous) / previous) * 100 : null
+  if (!dates.length) return { current: 0, period: null as string | null }
   const dateLabel = (time: number) => new Intl.DateTimeFormat('es-MX', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(time)
-  return { current, previous, delta, period: `${dateLabel(startCurrent)} al ${dateLabel(maxTime)}` }
-}
-
-// Clima: reparto positivo/neutral/negativo y porcentaje de negativas.
-function computeClimate(sentiment: SentimientoRow[]) {
-  const by = (categoria: string) => sentiment.find(row => row.categoria === categoria)?.total ?? 0
-  const positivo = by('positivo')
-  const neutral = by('neutral')
-  const negativo = by('negativo')
-  const sinValoracion = by('sin_valoracion')
-  const total = positivo + neutral + negativo
-  return { positivo, neutral, negativo, sinValoracion, total, pctNeg: total ? (negativo / total) * 100 : 0 }
+  const first = new Date(`${dates[0].fecha}T00:00:00Z`).getTime()
+  const last = new Date(`${dates[dates.length - 1].fecha}T00:00:00Z`).getTime()
+  return { current: dates.reduce((sum, row) => sum + row.total, 0), period: `${dateLabel(first)} al ${dateLabel(last)}` }
 }
 
 // Retención: usuarios por estatus (activo / en_riesgo / inactivo).
@@ -60,8 +36,8 @@ function formatUltimaActividad(value: string | null) {
 
 // Secciones con gráficas (recharts): se cargan en diferido para que el login y el
 // Resumen no incluyan recharts en el bundle inicial.
-const ChartsPanel = lazy(() => import('./sections/ChartsPanel'))
-const ExploreSection = lazy(() => import('./sections/ExploreSection'))
+const ParticipationSection = lazy(() => import('./sections/ParticipationSection'))
+const ConversationsSection = lazy(() => import('./sections/ConversationsSection'))
 const ResumenTrend = lazy(() => import('./sections/ResumenTrend'))
 const EventsSection = lazy(() => import('./sections/EventsSection'))
 const QualitySection = lazy(() => import('./sections/QualitySection'))
@@ -150,38 +126,6 @@ function useReducedMotion() {
   return reduced
 }
 
-function useCountUp(target: number, decimals: number, enabled: boolean, reducedMotion: boolean, played: { current: boolean }) {
-  const [value, setValue] = useState(reducedMotion || !enabled || played.current ? target : 0)
-  useEffect(() => {
-    if (!enabled || reducedMotion) { setValue(target); return }
-    if (played.current) { setValue(target); return }
-    played.current = true
-    let frame = 0
-    let start: number | null = null
-    const initial = 0
-    const duration = 900
-    const tick = (now: number) => {
-      if (start === null) start = now
-      const progress = Math.min((now - start) / duration, 1)
-      const eased = 1 - (1 - progress) ** 3
-      setValue(initial + (target - initial) * eased)
-      if (progress < 1) frame = requestAnimationFrame(tick)
-    }
-    frame = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(frame)
-  }, [target, enabled, reducedMotion, played])
-  return Number(value.toFixed(decimals))
-}
-
-function Metric({ title, value, detail, icon, accent = 'blue', loading = false, order = 0, reducedMotion = false, played }: { title: string; value: number | null; detail: string; icon: ReactNode; accent?: 'blue' | 'amber'; loading?: boolean; order?: number; reducedMotion?: boolean; played: { current: boolean } }) {
-  const animated = useCountUp(value ?? 0, title === 'Sentimiento promedio' ? 3 : title === 'Permiso de datos' ? 1 : 0, value !== null, reducedMotion, played)
-  const shown = value === null ? '—' : title === 'Permiso de datos' ? `${animated.toFixed(1)}%` : title === 'Sentimiento promedio' ? animated.toFixed(3) : new Intl.NumberFormat('es-MX').format(animated)
-  return <Card style={{ '--stagger-index': order } as CSSProperties} className={`metric-card p-5 transition-colors duration-200 hover:border-slate-700 ${loading ? 'skeleton-card' : 'reveal-card'}`}>
-    <div className="flex items-start justify-between"><p className="text-sm text-slate-400">{title}</p><span className={`grid h-9 w-9 place-items-center rounded-lg ${accent === 'blue' ? 'bg-emerald-500/10 text-emerald-300' : 'bg-amber-500/10 text-amber-300'}`}>{icon}</span></div>
-    <p className={`mt-5 font-code text-3xl font-medium tracking-tight text-white ${loading ? 'skeleton-line skeleton-number' : ''}`}>{loading ? '' : shown}</p><p className={`mt-2 text-xs text-slate-500 ${loading ? 'skeleton-line skeleton-detail' : ''}`}>{loading ? '' : detail}</p>
-  </Card>
-}
-
 type UserProfile = { id_usuario: string; alias: string; rango_edad: string; interes_principal: string; plataforma_principal: string; es_artista: boolean; estatus: string; consentimiento_datos: boolean; ultima_actividad: string | null; pais: string }
 
 // Modal de perfil de usuario, reutilizado por Interacciones y por Retención.
@@ -234,119 +178,6 @@ function UserProfileModal({ userId, token, onClose }: { userId: string; token: s
   </div>
 }
 
-function InteractionsSection({ token, format }: { token: string; format: Intl.NumberFormat }) {
-  const [devices, setDevices] = useState<DeviceOption[]>([])
-  const [rows, setRows] = useState<Interaction[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
-  const [device, setDevice] = useState('')
-  const [sentiment, setSentiment] = useState('')
-  const [topic, setTopic] = useState('')
-  const [debouncedTopic, setDebouncedTopic] = useState('')
-  const [from, setFrom] = useState('')
-  const [to, setTo] = useState('')
-  const [selectedUser, setSelectedUser] = useState<string | null>(null)
-
-  useEffect(() => {
-    let active = true
-    apiFetch<{ datos: DeviceOption[] }>('/datos/dispositivos', token)
-      .then(result => { if (active) setDevices(result.datos) })
-      .catch(reason => { if (active) setError(reason instanceof Error ? reason.message : 'No se pudieron cargar los dispositivos.') })
-    return () => { active = false }
-  }, [token])
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => setDebouncedTopic(topic.trim()), 400)
-    return () => window.clearTimeout(timer)
-  }, [topic])
-
-  useEffect(() => {
-    let active = true
-    const params = new URLSearchParams({ limit: '100' })
-    if (device) params.set('dispositivo', device)
-    if (sentiment) params.set('sentimiento', sentiment)
-    if (debouncedTopic) params.set('tema', debouncedTopic)
-    if (from) params.set('desde', from)
-    if (to) params.set('hasta', to)
-    setLoading(true)
-    setError('')
-    apiFetch<{ total: number; limit: number; offset: number; datos: Interaction[] }>(`/datos/interacciones?${params.toString()}`, token)
-      .then(result => { if (active) setRows(result.datos) })
-      .catch(reason => { if (active) { setRows([]); setError(reason instanceof Error ? reason.message : 'No se pudieron cargar las interacciones.') } })
-      .finally(() => { if (active) setLoading(false) })
-    return () => { active = false }
-  }, [token, device, sentiment, debouncedTopic, from, to])
-
-  function clearFilters() {
-    setDevice('')
-    setSentiment('')
-    setTopic('')
-    setDebouncedTopic('')
-    setFrom('')
-    setTo('')
-  }
-
-  function applyQuickFilter(next: { device?: string; sentiment?: string }) {
-    setDevice(next.device ?? '')
-    setSentiment(next.sentiment ?? '')
-    setTopic('')
-    setDebouncedTopic('')
-    setFrom('')
-    setTo('')
-  }
-
-  function exportCsv() {
-    if (!rows.length) return
-    const headers = ['ID interacción', 'Usuario', 'Fecha y hora', 'Canal', 'Tipo', 'Tema', 'Sentimiento', 'Idioma', 'Dispositivo', 'Reacciones']
-    const escape = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`
-    const csv = [headers.join(','), ...rows.map(row => [row.id_interaccion, row.id_usuario, row.fecha_hora, row.canal, row.tipo, row.tema, row.sentimiento, row.idioma, row.dispositivo, row.reacciones_recibidas].map(escape).join(','))].join('\r\n')
-    const blob = new Blob([`﻿${csv}`], { type: 'text/csv;charset=utf-8' })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = 'interacciones.csv'
-    document.body.appendChild(link)
-    link.click()
-    link.remove()
-    URL.revokeObjectURL(url)
-  }
-
-  function openUser(userId: string | number) {
-    setSelectedUser(String(userId))
-  }
-
-  const inputClass = 'interaction-filter-control'
-  return <>
-    <Card className="data-table-card overflow-hidden">
-      <div className="interaction-card-heading flex items-center justify-between gap-3 px-5 py-4 sm:px-6">
-        <div><h2 className="text-sm font-semibold text-slate-100">Últimas interacciones</h2><p className="mt-1 text-xs text-slate-500">Filtra las interacciones y selecciona una fila para ver el perfil</p></div>
-        <Badge>{loading ? 'Cargando' : `${rows.length} interacciones`}</Badge>
-      </div>
-      <QuickQuestionRow label="Atajos:" items={[
-        { text: 'Todas', active: !device && !sentiment && !topic && !from && !to, onClick: () => applyQuickFilter({}) },
-        { text: 'Positivas', active: sentiment === 'positivo' && !device && !topic && !from && !to, onClick: () => applyQuickFilter({ sentiment: 'positivo' }) },
-        { text: 'Negativas', active: sentiment === 'negativo' && !device && !topic && !from && !to, onClick: () => applyQuickFilter({ sentiment: 'negativo' }) },
-        { text: 'Android', active: device === 'Android' && !sentiment && !topic && !from && !to, onClick: () => applyQuickFilter({ device: 'Android' }) },
-        { text: 'iOS', active: device === 'iOS' && !sentiment && !topic && !from && !to, onClick: () => applyQuickFilter({ device: 'iOS' }) },
-      ]} />
-      <div className="interaction-filters" aria-label="Filtros de interacciones">
-        <label>Dispositivo<select className={inputClass} value={device} onChange={event => setDevice(event.target.value)}><option value="">Todos</option>{devices.map(item => <option key={item.id_dispositivo} value={item.nombre}>{item.nombre}</option>)}</select></label>
-        <label>Sentimiento<select className={inputClass} value={sentiment} onChange={event => setSentiment(event.target.value)}><option value="">Todos</option><option value="positivo">Positivo</option><option value="neutral">Neutral</option><option value="sin_valoracion">Sin valoración</option><option value="negativo">Negativo</option></select></label>
-        <label className="interaction-topic-filter">Tema<input className={inputClass} type="search" value={topic} onChange={event => setTopic(event.target.value)} placeholder="Buscar tema…" /></label>
-        <label>Desde<input className={inputClass} type="date" value={from} onChange={event => setFrom(event.target.value)} /></label>
-        <label>Hasta<input className={inputClass} type="date" value={to} onChange={event => setTo(event.target.value)} /></label>
-        <div className="interaction-filter-actions"><Button variant="ghost" onClick={clearFilters}>Limpiar</Button><Button onClick={exportCsv} disabled={!rows.length}>Exportar CSV</Button></div>
-      </div>
-      {error && <p role="alert" className="px-5 py-3 text-sm text-red-300">{error}</p>}
-      <div className="table-scroll overflow-x-auto"><table className="w-full min-w-[880px] border-collapse text-left text-sm"><thead className="border-y border-slate-800 bg-slate-900/40 text-xs text-slate-500"><tr>{['Fecha', 'Usuario', 'Canal', 'Tema', 'Dispositivo', 'Sentimiento', 'Reacciones'].map(item => <th key={item} className="px-5 py-3 font-medium">{item}</th>)}</tr></thead><tbody className="divide-y divide-slate-800/70">{rows.map(item => <tr key={item.id_interaccion} tabIndex={0} onClick={() => openUser(item.id_usuario)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openUser(item.id_usuario) } }} aria-label={`Ver perfil de usuario ${item.id_usuario}`} className="interaction-row"><td className="whitespace-nowrap px-5 py-3.5 font-code text-xs text-slate-400">{item.fecha_hora ? new Date(item.fecha_hora).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' }) : '—'}</td><td className="px-5 py-3.5 text-slate-300">{item.id_usuario}</td><td className="px-5 py-3.5"><Badge tone="slate">{item.canal}</Badge></td><td className="px-5 py-3.5 text-slate-300">{item.tema}</td><td className="px-5 py-3.5 text-slate-400">{item.dispositivo ?? '—'}</td><td className={`px-5 py-3.5 font-code text-xs ${item.sentimiento === null ? 'text-slate-400' : item.sentimiento >= 0 ? 'text-emerald-400' : 'text-amber-400'}`}>{item.sentimiento === null ? 'Sin valoración' : item.sentimiento.toFixed(3)}</td><td className="px-5 py-3.5 font-code text-xs text-slate-400">{format.format(item.reacciones_recibidas)}</td></tr>)}</tbody></table>
-        {!loading && !error && rows.length === 0 && <div className="px-5 py-10 text-center text-sm text-slate-400">Sin resultados</div>}
-        {loading && <div role="status" className="px-5 py-5 text-center text-sm text-slate-500">Cargando interacciones…</div>}
-      </div>
-    </Card>
-    {selectedUser && <UserProfileModal userId={selectedUser} token={token} onClose={() => setSelectedUser(null)} />}
-  </>
-}
-
 const RETENTION_TONES = {
   emerald: 'border-emerald-500/25 bg-emerald-500/5 text-emerald-300',
   amber: 'border-amber-500/30 bg-amber-500/10 text-amber-200',
@@ -360,35 +191,57 @@ function RetentionSection({ token, statuses, format }: { token: string; statuses
   const [selectedUser, setSelectedUser] = useState<string | null>(null)
   const retention = useMemo(() => statuses && computeRetention(statuses), [statuses])
   const [grupo, setGrupo] = useState<'activo' | 'en_riesgo' | 'inactivo'>('en_riesgo')
+  const [query, setQuery] = useState('')
+  const [debouncedQuery, setDebouncedQuery] = useState('')
+  const [interest, setInterest] = useState('')
+  const [interestOptions, setInterestOptions] = useState<string[]>([])
+  const [offset, setOffset] = useState(0)
+  const [limit, setLimit] = useState(25)
+  const [total, setTotal] = useState(0)
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedQuery(query.trim()), 350)
+    return () => window.clearTimeout(timer)
+  }, [query])
+  useEffect(() => {
+    let active = true
+    apiFetch<{ por_interes: { interes: string }[] }>('/dashboard/eventos', token)
+      .then(result => { if (active) setInterestOptions(result.por_interes.map(row => row.interes).filter(value => value && value !== '(sin dato)')) })
+      .catch(() => {})
+    return () => { active = false }
+  }, [token])
 
   useEffect(() => {
     let active = true
     setLoading(true)
     setError('')
-    apiFetch<{ datos: UsuarioRow[] }>(`/datos/usuarios?estatus=${grupo}&orden=ultima_actividad&limit=100`, token)
-      .then(result => { if (active) setRows(result.datos) })
+    const params = new URLSearchParams({ estatus: grupo, orden: 'fecha_ingreso', limit: String(limit), offset: String(offset) })
+    if (debouncedQuery) params.set('q', debouncedQuery)
+    if (interest) params.set('interes', interest)
+    apiFetch<{ total: number; datos: UsuarioRow[] }>(`/datos/usuarios?${params}`, token)
+      .then(result => { if (active) { setRows(result.datos); setTotal(result.total) } })
       .catch(reason => { if (active) { setRows([]); setError(reason instanceof Error ? reason.message : 'No se pudieron cargar los usuarios.') } })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [token, grupo])
+  }, [token, grupo, debouncedQuery, interest, offset, limit])
 
   const pills = [
     { key: 'activo', label: 'Activos', value: retention?.activo, tone: 'emerald' as const, hint: 'Clasificados como activos en la fuente' },
     { key: 'en_riesgo', label: 'En riesgo', value: retention?.enRiesgo, tone: 'amber' as const, hint: 'Prioridad de revisión según la fuente' },
     { key: 'inactivo', label: 'Inactivos', value: retention?.inactivo, tone: 'rose' as const, hint: 'Clasificados como inactivos en la fuente' },
   ]
-  const grupoTotal = pills.find(pill => pill.key === grupo)?.value
 
   return <div className="retention-section space-y-4">
     <div className="dashboard-intro mb-1"><p className="section-eyebrow text-sm text-emerald-300">COMMUNITY 360 <span aria-hidden="true">/</span> RETENCIÓN</p><h2 className="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-3xl">Seguimiento de usuarios</h2><p className="mt-2 text-sm text-slate-400">Revisa primero el grupo en riesgo y su última actividad. Los estados provienen del archivo importado; no se recalculan al registrar interacciones.</p></div>
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-      {pills.map(pill => <button key={pill.key} type="button" onClick={() => setGrupo(pill.key as 'activo' | 'en_riesgo' | 'inactivo')} aria-pressed={grupo === pill.key} className={`reveal-card rounded-2xl border p-5 text-left transition-all ${RETENTION_TONES[pill.tone]} ${grupo === pill.key ? 'ring-2 ring-white/40' : 'opacity-75 hover:opacity-100'}`}><p className="text-sm font-medium opacity-90">{pill.label}</p><p className="mt-3 font-code text-3xl font-semibold tracking-tight text-white">{pill.value === undefined ? '—' : format.format(pill.value)}</p><p className="mt-2 text-xs opacity-80">{pill.hint}</p></button>)}
+      {pills.map(pill => <button key={pill.key} type="button" onClick={() => { setGrupo(pill.key as 'activo' | 'en_riesgo' | 'inactivo'); setOffset(0) }} aria-pressed={grupo === pill.key} className={`reveal-card rounded-2xl border p-5 text-left transition-all ${RETENTION_TONES[pill.tone]} ${grupo === pill.key ? 'ring-2 ring-white/40' : 'opacity-75 hover:opacity-100'}`}><p className="text-sm font-medium opacity-90">{pill.label}</p><p className="mt-3 font-code text-3xl font-semibold tracking-tight text-white">{pill.value === undefined ? '—' : format.format(pill.value)}</p><p className="mt-2 text-xs opacity-80">{pill.hint}</p></button>)}
     </div>
+    <Card className="flex flex-wrap gap-3 p-4"><label className="text-xs text-slate-300">Buscar alias o ID<input className="interaction-filter-control" type="search" value={query} onChange={e => { setQuery(e.target.value); setOffset(0) }} placeholder="Alias o ID" /></label><label className="text-xs text-slate-300">Interés<select className="interaction-filter-control" value={interest} onChange={e => { setInterest(e.target.value); setOffset(0) }}><option value="">Todos</option>{interestOptions.map(item => <option key={item}>{item}</option>)}</select></label><label className="text-xs text-slate-300">Por página<select className="interaction-filter-control" value={limit} onChange={e => { setLimit(Number(e.target.value)); setOffset(0) }}><option value={25}>25</option><option value={50}>50</option></select></label></Card>
     {error && <div role="alert" className="rounded-lg border border-red-500/30 bg-red-950/30 px-4 py-3 text-sm text-red-200">{error}</div>}
     <Card className="data-table-card overflow-hidden">
       <div className="interaction-card-heading flex items-center justify-between gap-3 px-5 py-4 sm:px-6">
-        <div><h3 className="text-sm font-semibold text-slate-100">Usuarios · {pills.find(pill => pill.key === grupo)?.label ?? ''}</h3><p className="mt-1 text-xs text-slate-500">Ordenados por ausencia (los que llevan más tiempo sin actividad, primero). {!loading && !error && `Se muestran ${rows.length}${grupoTotal === undefined ? '' : ` de ${format.format(grupoTotal)}`}.`} Selecciona una fila para ver el perfil.</p></div>
-        <Badge tone="amber">{loading ? 'Cargando' : grupoTotal === undefined ? `${rows.length} mostrados` : `${format.format(grupoTotal)} usuarios`}</Badge>
+        <div><h3 className="text-sm font-semibold text-slate-100">Usuarios · {pills.find(pill => pill.key === grupo)?.label ?? ''}</h3><p className="mt-1 text-xs text-slate-500">Ordenados por fecha de ingreso, sin fecha al final. {!loading && !error && `Se muestran ${rows.length} de ${format.format(total)} resultados.`} Selecciona una fila para ver el perfil.</p></div>
+        <Badge tone="amber">{loading ? 'Cargando' : `${format.format(total)} resultados`}</Badge>
       </div>
       <div className="table-scroll overflow-x-auto"><table className="w-full min-w-[720px] border-collapse text-left text-sm"><thead className="border-y border-slate-800 bg-slate-900/40 text-xs text-slate-500"><tr>{['Usuario', 'Última actividad', 'Rango de edad', 'Interés', 'Plataforma'].map(item => <th key={item} className="px-5 py-3 font-medium">{item}</th>)}</tr></thead><tbody className="divide-y divide-slate-800/70">{rows.map(item => {
         const ultima = formatUltimaActividad(item.ultima_actividad)
@@ -397,33 +250,44 @@ function RetentionSection({ token, statuses, format }: { token: string; statuses
         {!loading && !error && rows.length === 0 && <div className="px-5 py-10 text-center text-sm text-slate-400">No hay usuarios en este grupo.</div>}
         {loading && <div role="status" className="px-5 py-5 text-center text-sm text-slate-500">Cargando usuarios…</div>}
       </div>
+      <div className="flex items-center justify-between border-t border-slate-800 px-5 py-3 text-xs text-slate-300"><span>Página {Math.floor(offset / limit) + 1} de {Math.max(1, Math.ceil(total / limit))}</span><div className="flex gap-2"><Button variant="ghost" disabled={offset === 0 || loading} onClick={() => setOffset(x => Math.max(0, x - limit))}>Anterior</Button><Button variant="ghost" disabled={offset + limit >= total || loading} onClick={() => setOffset(x => x + limit)}>Siguiente</Button></div></div>
     </Card>
     {selectedUser && <UserProfileModal userId={selectedUser} token={token} onClose={() => setSelectedUser(null)} />}
   </div>
 }
 
 function Dashboard({ token, onLogout }: { token: string; onLogout: () => void }) {
+  type Section = 'resumen' | 'participacion' | 'retencion' | 'moderacion' | 'eventos' | 'calidad'
+  const sectionFromHash = (): Section => {
+    const value = window.location.hash.slice(1)
+    if (value === 'conversaciones') return 'moderacion'
+    if (value === 'miembros') return 'retencion'
+    return (['resumen', 'participacion', 'retencion', 'moderacion', 'eventos', 'calidad'] as const).find(x => x === value) ?? 'resumen'
+  }
   const [data, setData] = useState<DashboardPayload | null>(null)
   const [error, setError] = useState('')
-  const [lastUpdate, setLastUpdate] = useState<Date | null>(null)
-  const [connected, setConnected] = useState(false)
   const [reload, setReload] = useState(0)
   const [waking, setWaking] = useState(false)
-  const [chartRequested, setChartRequested] = useState(false)
-  const [charts, setCharts] = useState<ChartPayload | null>(null)
-  const [chartError, setChartError] = useState('')
-  const [chartReload, setChartReload] = useState(0)
-  const [activeSection, setActiveSection] = useState<'resumen' | 'participacion' | 'retencion' | 'moderacion' | 'eventos' | 'explorador' | 'calidad'>('resumen')
-  const retries = useRef(0)
-  const countUpPlayed = useRef<Record<string, { current: boolean }>>({})
+  const [activeSection, setActiveSection] = useState<Section>(sectionFromHash)
+  const [showNegativeTopics, setShowNegativeTopics] = useState(false)
+  const [conversationJump, setConversationJump] = useState<{ channel: string; from: string; to: string } | null>(null)
   const reducedMotion = useReducedMotion()
-  const metricRef = (name: string) => countUpPlayed.current[name] ?? (countUpPlayed.current[name] = { current: false })
 
   useEffect(() => {
     const logout = () => onLogout()
     window.addEventListener('auth:expired', logout)
     return () => window.removeEventListener('auth:expired', logout)
   }, [onLogout])
+  useEffect(() => {
+    const navigate = () => setActiveSection(sectionFromHash())
+    window.addEventListener('hashchange', navigate)
+    return () => window.removeEventListener('hashchange', navigate)
+  }, [])
+  function navigate(section: Section, negativeTopics = false, preserveJump = false) {
+    if (section === 'moderacion') { setShowNegativeTopics(negativeTopics); if (!preserveJump) setConversationJump(null) }
+    setActiveSection(section)
+    window.location.hash = section === 'moderacion' ? 'conversaciones' : section === 'retencion' ? 'miembros' : section
+  }
 
   useEffect(() => {
     const controller = new AbortController()
@@ -435,14 +299,12 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
     async function cargar() {
       try {
         const init = { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]) }
-        const [kpis, dates, sentiment, statuses] = await Promise.all([
-          apiFetch<Kpis>('/dashboard/kpis', token, init),
-          apiFetch<{ datos: { fecha: string; total: number }[] }>('/dashboard/interacciones-por-fecha', token, init),
-          apiFetch<{ datos: SentimientoRow[] }>('/dashboard/sentimiento-distribucion', token, init),
+        const [summary, statuses] = await Promise.all([
+          apiFetch<{ diario: { fecha: string; total: number }[]; kpis: DashboardPayload['summary'] }>('/dashboard/v2/resumen', token, init),
           apiFetch<{ datos: EstatusRow[] }>('/dashboard/usuarios-por-estatus', token, init),
         ])
         if (controller.signal.aborted) return
-        setData({ kpis, dates: dates.datos, sentiment: sentiment.datos, statuses: statuses.datos })
+        setData({ summary: summary.kpis, dates: summary.diario, statuses: statuses.datos })
         setWaking(false)
       } catch (reason) {
         if (controller.signal.aborted) return
@@ -459,58 +321,8 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
     return () => { controller.abort(); window.clearTimeout(timer) }
   }, [token, reload])
 
-  const summaryReady = data !== null
-  useEffect(() => {
-    if (!chartRequested || !summaryReady) return
-    const controller = new AbortController()
-    const init = { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]) }
-    setChartError('')
-    void Promise.all([
-      apiFetch<{ datos: ChartPayload['devices'] }>('/dashboard/interacciones-por-dispositivo', token, init),
-      apiFetch<{ datos: ChartPayload['countries'] }>('/dashboard/usuarios-por-pais', token, init),
-      apiFetch<{ datos: ChartPayload['topics'] }>('/dashboard/interacciones-por-tema', token, init),
-      apiFetch<{ datos: ChartPayload['ages'] }>('/dashboard/usuarios-por-edad', token, init),
-    ]).then(([devices, countries, topics, ages]) => {
-      if (controller.signal.aborted) return
-      setCharts({ devices: devices.datos, countries: countries.datos.slice(0, 10), topics: topics.datos.slice(0, 10), ages: ages.datos })
-    }).catch(reason => {
-      if (controller.signal.aborted) return
-      setChartError(reason instanceof Error ? reason.message : 'No se pudieron cargar las gráficas.')
-    })
-    return () => controller.abort()
-  }, [token, chartRequested, summaryReady, reload, chartReload])
-
-  useEffect(() => {
-    let socket: WebSocket | null = null
-    let timer: number | undefined
-    let active = true
-    function connect() {
-      if (!active) return
-      socket = new WebSocket(`${WS_URL}/ws/metricas?token=${encodeURIComponent(token)}`)
-      socket.onopen = () => { if (active) { setConnected(true); retries.current = 0 } }
-      socket.onmessage = event => {
-        if (!active) return
-        try {
-          const message = JSON.parse(event.data) as { tipo: string; datos?: Kpis }
-          if (message.tipo === 'kpis' && message.datos) { setData(current => current ? { ...current, kpis: message.datos! } : current); setLastUpdate(new Date()) }
-        } catch { /* Ignore malformed frames and keep the live channel open. */ }
-      }
-      socket.onclose = event => {
-        if (!active) return
-        setConnected(false)
-        if (event.code === 1008) { onLogout(); return }
-        const wait = Math.min(1000 * 2 ** retries.current, 12000)
-        retries.current += 1
-        timer = window.setTimeout(connect, wait)
-      }
-      socket.onerror = () => socket?.close()
-    }
-    connect()
-    return () => { active = false; window.clearTimeout(timer); socket?.close() }
-  }, [token, onLogout])
-
   const format = useMemo(() => new Intl.NumberFormat('es-MX'), [])
-  const kpis = data?.kpis
+  const summary = data?.summary
   const navGroups: { label: string; items: { id: typeof activeSection; label: string; icon: typeof Home }[] }[] = [
     { label: 'General', items: [
       { id: 'resumen' as const, label: 'Resumen', icon: Home },
@@ -518,9 +330,8 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
     { label: 'Comunidad', items: [
       { id: 'participacion' as const, label: 'Participación', icon: BarChart3 },
       { id: 'retencion' as const, label: 'Retención', icon: ShieldAlert },
-      { id: 'moderacion' as const, label: 'Moderación', icon: AlertTriangle },
+      { id: 'moderacion' as const, label: 'Conversaciones', icon: AlertTriangle },
       { id: 'eventos' as const, label: 'Eventos', icon: CalendarDays },
-      { id: 'explorador' as const, label: 'Explorador', icon: SlidersHorizontal },
     ] },
     { label: 'Sistema', items: [
       { id: 'calidad' as const, label: 'Calidad de datos', icon: Database },
@@ -528,23 +339,15 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
   ]
   const sections = navGroups.flatMap(group => group.items)
   const activity = useMemo(() => computeActivity(data?.dates ?? []), [data?.dates])
-  const climate = useMemo(() => computeClimate(data?.sentiment ?? []), [data?.sentiment])
+  const climate = { positivo: summary?.positivas ?? 0, neutral: summary?.neutrales ?? 0, negativo: summary?.negativas ?? 0, sinValoracion: summary?.sin_valoracion ?? 0, total: summary?.valoradas ?? 0, pctNeg: summary?.porcentaje_negativas ?? 0 }
   const retention = useMemo(() => computeRetention(data?.statuses ?? []), [data?.statuses])
-  const chartSkeletons = <>
-    <ChartSkeleton title="Interacciones por dispositivo" hint="Distribución por dispositivo" order={6} reducedMotion={reducedMotion} />
-    <ChartSkeleton title="Usuarios por país" hint="Los diez países con más usuarios" order={7} reducedMotion={reducedMotion} />
-    <ChartSkeleton title="Interacciones por fecha" hint="Actividad diaria registrada" order={8} reducedMotion={reducedMotion} />
-    <ChartSkeleton title="Distribución de sentimiento" hint="Interacciones por categoría" order={9} reducedMotion={reducedMotion} />
-    <ChartSkeleton title="Interacciones por tema (top 10)" hint="Temas con más interacciones" order={10} reducedMotion={reducedMotion} />
-    <ChartSkeleton title="Usuarios por rango de edad" hint="Distribución de usuarios registrados" order={11} reducedMotion={reducedMotion} />
-  </>
   return <>
     <a href="#dashboard-main" className="skip-link">Saltar al contenido principal</a>
     <main id="dashboard-main" tabIndex={-1} className="dashboard-shell min-h-screen">
     <header className="dashboard-header sticky top-0 z-10 border-b">
       <div className="dashboard-header-inner mx-auto flex max-w-[1760px] items-center justify-between gap-3 px-4 sm:px-7 lg:px-9">
         <div className="flex items-center gap-2.5"><div className="brand-mark grid h-8 w-8 place-items-center rounded-xl"><Activity size={17} /></div><p className="text-sm font-semibold tracking-wide text-white">Community <span style={{ color: 'var(--accent)' }}>360</span></p></div>
-        <div className="flex items-center gap-3"><Badge tone={connected ? 'blue' : 'slate'}>{connected ? <><Wifi size={13} className="mr-1.5" />En vivo</> : <><WifiOff size={13} className="mr-1.5" />Reconectando</>}</Badge>{lastUpdate && <span className="hidden text-xs lg:inline" style={{ color: 'var(--text-3)' }}>Act. {lastUpdate.toLocaleTimeString('es-MX')}</span>}<Button variant="ghost" ariaLabel="Cerrar sesión" onClick={onLogout}><LogOut size={15} /><span className="hidden sm:inline">Cerrar sesión</span></Button></div>
+        <div className="flex items-center gap-3"><Button variant="ghost" ariaLabel="Cerrar sesión" onClick={onLogout}><LogOut size={15} /><span className="hidden sm:inline">Cerrar sesión</span></Button></div>
       </div>
     </header>
     <div className="dashboard-layout">
@@ -552,63 +355,43 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
       <nav className="section-nav">
         {navGroups.map(group => <div key={group.label} className="sidebar-group">
           <p className="sidebar-label">{group.label}</p>
-          {group.items.map(({ id, label, icon: Icon }) => <button key={id} type="button" onClick={() => { if (id === 'participacion') setChartRequested(true); setActiveSection(id) }} aria-current={activeSection === id ? 'page' : undefined} className={`section-nav-item ${activeSection === id ? 'section-nav-active' : ''}`}><Icon className="nav-icon" size={18} strokeWidth={1.8} /><span>{label}</span></button>)}
+          {group.items.map(({ id, label, icon: Icon }) => <button key={id} type="button" onClick={() => navigate(id)} aria-current={activeSection === id ? 'page' : undefined} className={`section-nav-item ${activeSection === id ? 'section-nav-active' : ''}`}><Icon className="nav-icon" size={18} strokeWidth={1.8} /><span>{label}</span></button>)}
         </div>)}
       </nav>
-      <div className="sidebar-status"><span className={`live-indicator h-2 w-2 rounded-full ${connected ? 'bg-emerald-400' : 'bg-slate-600'}`} /><span>{connected ? 'Conexión activa' : 'Reconectando'}</span></div>
     </aside>
     <div className="dashboard-content px-4 py-7 sm:px-7 sm:py-9 lg:px-10">
       <section key={activeSection} className="section-panel" aria-label={sections.find(section => section.id === activeSection)?.label}>
       {activeSection === 'resumen' && <div className="dashboard-intro mb-7 flex flex-wrap items-end justify-between gap-4"><div><p className="section-eyebrow text-sm text-emerald-300">COMMUNITY 360 <span aria-hidden="true">/</span> RESUMEN</p><h2 className="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-3xl">La actividad de tu comunidad</h2><p className="mt-2 text-sm text-slate-400">Prioriza la revisión de usuarios y temas. Cada señal indica el alcance de sus datos.</p></div><Button variant="ghost" onClick={() => setReload(value => value + 1)}>Actualizar datos</Button></div>}
-      {(waking || (!data && !error)) && <p role="status" className="mb-5 text-sm text-slate-400">{waking ? 'Reconectando con el servidor…' : 'Cargando indicadores…'}</p>}
+      {(waking || (!data && !error)) && <p role="status" className="mb-5 text-sm text-slate-400">{waking ? 'Esperando respuesta del servidor…' : 'Cargando indicadores…'}</p>}
       {error && <div role="alert" className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-500/30 bg-red-950/30 px-4 py-3 text-sm text-red-200"><span>{error}</span><button onClick={() => setReload(value => value + 1)} className="cursor-pointer font-semibold text-white underline underline-offset-4">Reintentar</button></div>}
       {activeSection === 'resumen' && <>
       <div className="signal-grid grid grid-cols-1 gap-4 lg:grid-cols-3">
         <Card style={{ '--stagger-index': 0 } as CSSProperties} className="reveal-card p-5">
-          <div className="flex items-start justify-between"><div><p className="text-sm font-medium text-slate-200">Actividad</p><p className="mt-0.5 text-xs text-slate-500">30 días hasta el último registro</p></div><span className="grid h-9 w-9 place-items-center rounded-lg bg-emerald-500/10 text-emerald-300"><Activity size={18} /></span></div>
-          <p className="mt-4 font-code text-3xl font-medium tracking-tight text-white">{data ? format.format(activity.current) : '—'}</p>
-          <p className="mt-1 text-xs text-slate-500">interacciones en el periodo</p><p className="mt-2 text-xs text-slate-400">{activity.period ?? 'Sin fechas registradas'}</p><p className="mt-2 text-xs text-slate-400">{kpis?.participantes_30d === undefined ? 'Participantes del periodo no disponibles' : `${format.format(kpis.participantes_30d)} personas con al menos una interacción`}</p>
-          <div className="mt-3 text-xs">{!data ? <span className="text-slate-400">{error ? 'Sin datos disponibles' : 'Cargando…'}</span> : activity.delta === null ? <span className="text-slate-500">Sin actividad anterior para calcular variación</span> : <span className={`inline-flex items-center gap-1 font-medium ${activity.delta >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{activity.delta >= 0 ? <TrendingUp size={14} /> : <TrendingDown size={14} />}{activity.delta >= 0 ? '+' : ''}{activity.delta.toFixed(1)}% vs. 30 días previos</span>}</div>
+          <div className="flex items-start justify-between"><div><p className="text-sm font-medium text-slate-200">Participantes</p><p className="mt-0.5 text-xs text-slate-500">30 días hasta el último registro</p></div><span className="grid h-9 w-9 place-items-center rounded-lg bg-emerald-500/10 text-emerald-300"><Activity size={18} /></span></div>
+          <p className="mt-4 font-code text-3xl font-medium tracking-tight text-white">{summary ? format.format(summary.participantes) : '—'}</p>
+          <p className="mt-1 text-xs text-slate-500">personas con al menos una interacción</p><p className="mt-2 text-xs text-slate-400">{activity.period ?? 'Sin fechas registradas'}</p><p className="mt-2 text-xs text-slate-400">{data ? `${format.format(activity.current)} interacciones en el periodo` : 'Cargando interacciones…'}</p><button type="button" onClick={() => navigate('participacion')} className="signal-link mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-300 hover:text-emerald-200">Ver participación <ArrowRight size={14} /></button>
         </Card>
         <Card style={{ '--stagger-index': 1 } as CSSProperties} className="reveal-card p-5">
-          <div className="flex items-start justify-between"><div><p className="text-sm font-medium text-slate-200">Retención</p><p className="mt-0.5 text-xs text-slate-500">Estado registrado en la fuente</p></div><span className="grid h-9 w-9 place-items-center rounded-lg bg-amber-500/10 text-amber-300"><ShieldAlert size={18} /></span></div>
-          <div className="mt-4 grid grid-cols-3 gap-2 text-center">
-            <div><p className="font-code text-xl font-semibold text-emerald-300">{data ? format.format(retention.activo) : '—'}</p><p className="mt-1 text-[11px] text-slate-500">Activos</p></div>
-            <div className="rounded-lg bg-amber-500/10 py-1"><p className="font-code text-xl font-semibold text-amber-200">{data ? format.format(retention.enRiesgo) : '—'}</p><p className="mt-1 text-[11px] text-amber-300/80">En riesgo</p></div>
-            <div><p className="font-code text-xl font-semibold text-rose-300">{data ? format.format(retention.inactivo) : '—'}</p><p className="mt-1 text-[11px] text-slate-500">Inactivos</p></div>
-          </div>
-          <button type="button" onClick={() => setActiveSection('retencion')} className="signal-link mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-amber-300 hover:text-amber-200">Ver usuarios en riesgo <ArrowRight size={14} /></button>
+          <div className="flex items-start justify-between"><div><p className="text-sm font-medium text-slate-200">Miembros en riesgo</p><p className="mt-0.5 text-xs text-slate-500">Estado registrado en la fuente</p></div><span className="grid h-9 w-9 place-items-center rounded-lg bg-amber-500/10 text-amber-300"><ShieldAlert size={18} /></span></div>
+          <p className="mt-4 font-code text-3xl font-medium text-white">{data ? format.format(retention.enRiesgo) : '—'}</p><p className="mt-1 text-xs text-slate-400">de {data ? format.format(retention.total) : '—'} miembros importados</p>
+          {data && retention.total > 0 && <div className="mt-3 flex h-2 overflow-hidden rounded-full bg-slate-800" role="img" aria-label={`Activos ${retention.activo}, en riesgo ${retention.enRiesgo}, inactivos ${retention.inactivo}`}><span className="bg-emerald-500" style={{ width: `${100 * retention.activo / retention.total}%` }} /><span className="bg-amber-400" style={{ width: `${100 * retention.enRiesgo / retention.total}%` }} /><span className="bg-rose-500" style={{ width: `${100 * retention.inactivo / retention.total}%` }} /></div>}
+          <p className="mt-2 text-xs text-slate-400">Activos {retention.activo} · Inactivos {retention.inactivo}</p>
+          <button type="button" onClick={() => navigate('retencion')} className="signal-link mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-amber-300 hover:text-amber-200">Ver usuarios en riesgo <ArrowRight size={14} /></button>
         </Card>
         <Card style={{ '--stagger-index': 2 } as CSSProperties} className="reveal-card p-5">
-          <div className="flex items-start justify-between"><div><p className="text-sm font-medium text-slate-200">Clima</p><p className="mt-0.5 text-xs text-slate-500">Señales para revisar · todo el historial</p></div><span className="grid h-9 w-9 place-items-center rounded-lg bg-rose-500/10 text-rose-300"><AlertTriangle size={18} /></span></div>
+          <div className="flex items-start justify-between"><div><p className="text-sm font-medium text-slate-200">Interacciones negativas</p><p className="mt-0.5 text-xs text-slate-500">En el mismo periodo de 30 días</p></div><span className="grid h-9 w-9 place-items-center rounded-lg bg-rose-500/10 text-rose-300"><AlertTriangle size={18} /></span></div>
           <p className="mt-4 font-code text-3xl font-medium tracking-tight text-white">{data && climate.total > 0 ? `${climate.pctNeg.toFixed(1)}%` : '—'}</p>
           <p className="mt-1 text-xs text-slate-500">interacciones negativas entre las valoradas</p><p className="mt-2 text-xs text-slate-400">{climate.total > 0 ? `${format.format(climate.negativo)} de ${format.format(climate.total)} interacciones valoradas. Revisar el contenido antes de moderar.` : 'Sin interacciones valoradas para evaluar.'}</p><p className="mt-1 text-xs text-slate-400">Sin valoración: {data ? format.format(climate.sinValoracion) : '—'}</p>
           {data && climate.total > 0 && <div className="mt-3 flex h-2 overflow-hidden rounded-full bg-slate-800" role="img" aria-label={`Positivas ${climate.positivo}, neutrales ${climate.neutral}, negativas ${climate.negativo}`}><span className="bg-emerald-500" style={{ width: `${(climate.positivo / climate.total) * 100}%` }} /><span className="bg-slate-500" style={{ width: `${(climate.neutral / climate.total) * 100}%` }} /><span className="bg-rose-500" style={{ width: `${(climate.negativo / climate.total) * 100}%` }} /></div>}
           <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-500"><span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-emerald-500" />Positivas {data ? format.format(climate.positivo) : '—'}</span><span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-slate-500" />Neutrales {data ? format.format(climate.neutral) : '—'}</span><span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-rose-500" />Negativas {data ? format.format(climate.negativo) : '—'}</span></div>
-          <button type="button" onClick={() => setActiveSection('moderacion')} className="signal-link mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-300 hover:text-emerald-200">Revisar temas negativos <ArrowRight size={14} /></button>
+          <button type="button" onClick={() => navigate('moderacion', true)} className="signal-link mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-300 hover:text-emerald-200">Revisar temas negativos <ArrowRight size={14} /></button>
         </Card>
       </div>
-      <div className="metric-grid mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3">
-        {!data && !error ? <>
-          <Metric played={metricRef("Usuarios")} title="Usuarios" value={null} detail="" icon={<Users size={18} />} loading order={4} />
-          <Metric played={metricRef("Interacciones")} title="Interacciones" value={null} detail="" icon={<MessageSquareText size={18} />} loading order={5} />
-          <Metric played={metricRef("Consentimiento")} title="Permiso de datos" value={null} detail="" icon={<LockKeyhole size={18} />} accent="amber" loading order={6} />
-        </> : <>
-          <Metric played={metricRef("Usuarios")} title="Usuarios" value={kpis?.total_usuarios ?? null} detail="Usuarios registrados" icon={<Users size={18} />} order={4} reducedMotion={reducedMotion} />
-          <Metric played={metricRef("Interacciones")} title="Interacciones" value={kpis?.total_interacciones ?? null} detail="Total acumulado" icon={<MessageSquareText size={18} />} order={5} reducedMotion={reducedMotion} />
-          <Metric played={metricRef("Consentimiento")} title="Permiso de datos" value={kpis?.porcentaje_consentimiento ?? null} detail={kpis ? `${format.format(kpis.usuarios_con_consentimiento)} de ${format.format(kpis.total_usuarios)} autorizaron su ubicación` : 'Usuarios que autorizaron su ubicación'} icon={<LockKeyhole size={18} />} accent="amber" order={6} reducedMotion={reducedMotion} />
-        </>}
-      </div>
       {data && <Suspense fallback={<ChartSkeleton title="Interacciones por día" hint="Actividad diaria en el historial registrado" order={3} reducedMotion={reducedMotion} />}><ResumenTrend dates={data.dates} reducedMotion={reducedMotion} /></Suspense>}
+      {data && <p className="mt-3 text-xs text-slate-400">La serie incluye las interacciones cargadas. <button type="button" className="text-emerald-300 underline" onClick={() => navigate('calidad')}>Ver cobertura de la importación</button>.</p>}
       </>}
-      {activeSection === 'participacion' && <div className="chart-grid mt-7 grid gap-4 lg:grid-cols-2">
-        {chartError && <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-red-500/30 bg-red-950/30 px-4 py-3 text-sm text-red-200 lg:col-span-2"><span>{chartError}</span><button onClick={() => setChartReload(value => value + 1)} className="font-semibold text-white underline underline-offset-4">Reintentar gráficas</button></div>}
-        {data && charts
-          ? <Suspense fallback={chartSkeletons}><ChartsPanel data={{ ...data, ...charts }} reducedMotion={reducedMotion} /></Suspense>
-          : !error && !chartError && chartSkeletons}
-      </div>}
-      {activeSection === 'explorador' && <InteractionsSection token={token} format={format} />}
-      {activeSection === 'moderacion' && <Suspense fallback={<div className="grid min-h-[320px] place-items-center text-sm text-slate-500">Cargando…</div>}><ExploreSection initialSentiment="negativo" token={token} reducedMotion={reducedMotion} /></Suspense>}
+      {activeSection === 'participacion' && <Suspense fallback={<p role="status">Cargando Participación…</p>}><ParticipationSection token={token} reducedMotion={reducedMotion} onOpenRecords={(channel, from, to) => { setConversationJump({ channel, from, to }); navigate('moderacion', false, true) }} /></Suspense>}
+      {activeSection === 'moderacion' && <Suspense fallback={<div className="grid min-h-[320px] place-items-center text-sm text-slate-500">Cargando…</div>}><ConversationsSection token={token} reducedMotion={reducedMotion} initialNegative={showNegativeTopics} jump={conversationJump} /></Suspense>}
       {activeSection === 'retencion' && <RetentionSection token={token} statuses={data?.statuses ?? null} format={format} />}
       {activeSection === 'eventos' && <Suspense fallback={<div className="grid min-h-[320px] place-items-center text-sm text-slate-500">Cargando…</div>}><EventsSection token={token} reducedMotion={reducedMotion} /></Suspense>}
       {activeSection === 'calidad' && <Suspense fallback={<div className="grid min-h-[320px] place-items-center text-sm text-slate-500">Cargando…</div>}><QualitySection token={token} reducedMotion={reducedMotion} /></Suspense>}

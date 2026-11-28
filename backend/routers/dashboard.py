@@ -57,7 +57,7 @@ def usuarios_por_pais():
         "datos": db.fetch_all(
             """SELECT COALESCE(p.nombre, '(sin dato)') AS pais, count(*) AS total
                FROM usuarios u
-               LEFT JOIN ubicacion_usuario lu ON lu.id_usuario = u.id_usuario
+               LEFT JOIN ubicacion_usuario lu ON lu.id_usuario = u.id_usuario AND u.consentimiento_datos = TRUE
                LEFT JOIN paises p ON p.id = lu.id_pais
                GROUP BY COALESCE(p.nombre, '(sin dato)')
                ORDER BY total DESC"""

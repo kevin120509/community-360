@@ -62,7 +62,11 @@ export default function ExploreSection({ token, reducedMotion, initialSentiment 
 
   function exportCsv() {
     if (!rows.length) return
-    const escape = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`
+    const escape = (value: unknown) => {
+      const raw = String(value ?? '')
+      const safe = /^[\s\u0000-\u001f]*[=+@\-]/.test(raw) ? `'${raw}` : raw
+      return `"${safe.replace(/"/g, '""')}"`
+    }
     const csv = [['Categoría', 'Total'].join(','), ...rows.map(row => [row.categoria, row.total].map(escape).join(','))].join('\r\n')
     const blob = new Blob([`﻿${csv}`], { type: 'text/csv;charset=utf-8' })
     const url = URL.createObjectURL(blob)

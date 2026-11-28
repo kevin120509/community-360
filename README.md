@@ -1,7 +1,7 @@
 # COMMUNITY 360 — Proyecto Unidad III
 
 Sistema de análisis de datos de una comunidad virtual, con persistencia en la nube
-(**YugabyteDB / YSQL**), API REST, WebSockets y un dashboard analítico.
+(**YugabyteDB / YSQL**), API REST y un dashboard analítico.
 
 ## Estructura
 
@@ -15,7 +15,7 @@ Proyecto U3 Community 360/
 │   ├── schema.sql     esquema normalizado 3NF (catálogos + FK, con JSONB)
 │   ├── community360.dbml   modelo para drawDB / dbdiagram.io
 │   └── requirements.txt
-├── backend/           API REST (FastAPI): login JWT, datos, dashboard, WebSocket
+├── backend/           API REST (FastAPI): login JWT, datos y dashboard
 ├── frontend/          Dashboard React (Vite + Tailwind + Recharts)
 ├── .env.example       plantilla de conexión (cópiala a .env)
 └── .gitignore

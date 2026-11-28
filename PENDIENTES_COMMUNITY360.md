@@ -1,5 +1,7 @@
 # Pendientes persistentes — Community 360
 
+> **Estado V2 funcional, 2026-11-28:** implementación local verificada, sin tiempo real por instrucción expresa de Kevin. Leer `IMPLEMENTACION_V2_SIN_TIEMPO_REAL_2026-11-28.md` para código, rutas, pruebas y límites. Pendientes: OK específico para push/despliegue de este hito y política de roles antes de cambiar permisos. La actividad diaria de eventos y RSVP ya usa interacciones reales; un modelo nuevo solo haría falta para eventos individuales o asistentes confirmados. Las entradas inferiores son históricas cuando contradigan este estado.
+
 > Estado P-10 al cierre del 2026-11-27: PUBLICADO y verificado. Backend d3a9527, frontend 3a34bff; Vercel READY y Chrome real 1440/375 PASS. Detalles y decisiones aún pendientes en REVISION_ADMIN_METRICAS_2026-11-27.md. Las referencias inferiores a autorización/publicación pendiente de P-10 quedan superadas.
 
 Este archivo es la cola de trabajo del proyecto para Claude Code. Los estados separan lo que se puede investigar de forma autónoma de lo que requiere una decisión.

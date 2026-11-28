@@ -1,0 +1,32 @@
+# Community 360 · implementación funcional V2 sin tiempo real
+
+**Estado:** implementado y verificado localmente el 2026-11-28. **No publicado ni enviado a GitHub.** Kevin aclaró expresamente: «el en vivo se eliminó ese no lo pongas». Esta instrucción sustituye la parte de WebSocket, revisión persistente e invalidación automática del PDF V2.
+
+## Código modificado
+
+- `backend/routers/dashboard_v2.py`: rutas autenticadas y de solo lectura `/dashboard/v2/resumen`, `/dashboard/v2/participacion`, `/dashboard/v2/conversaciones` y `/dashboard/v2/eventos`. Las ventanas de interacciones son UTC con inicio incluido y fin excluido; máximo 366 días. Resumen devuelve 30 fechas continuas hasta el último registro, participantes distintos y porcentaje negativo nullable. Participación devuelve 30 fechas, semanas, canales, tipos y matriz 7 × 24. Conversaciones devuelve temas y distribución de los cuatro buckets. Eventos cruza interés, plataforma, asistencia histórica y país de quienes autorizaron ubicación; además calcula por día las interacciones de tema `eventos_convenciones` y, por separado, las de tipo `rsvp_evento`. No hay escritura ni cambio de esquema.
+- `backend/routers/datos.py`: `/datos/usuarios` añade búsqueda literal por alias/ID, interés y orden estable por fecha de ingreso (nulos al final); `/datos/interacciones` añade canal, tipo, alias/ID, tema exacto, fin exclusivo UTC, alias de usuario en la salida y orden estable. `/datos/interaccion/{id}` entrega detalle autenticado y texto sin ubicación. Los JOIN de país en `datos.py` y `dashboard.py` ahora requieren consentimiento verdadero en SQL. Conserva los parámetros y rutas anteriores.
+- `backend/main.py`: registra V2 y deja de montar WebSocket. `frontend/src/lib/api.ts`, `frontend/vite.config.ts` y `frontend/.env.example`: retiran la configuración y el cliente WS de la experiencia activa.
+- `frontend/src/App.tsx`: navegación con hash (`#resumen`, `#participacion`, `#miembros`, `#conversaciones`, `#eventos`) y recarga directa; Resumen con tres KPI (participantes, miembros en riesgo, negativas del periodo) y gráfica diaria; sin indicadores ni conexión en vivo. Participación y Conversaciones sustituyen el panel de gráficas y el Explorador separados. Retención muestra búsqueda, interés y páginas de 25/50. Calidad sigue como vista auxiliar.
+- `frontend/src/sections/ParticipationSection.tsx`: pestañas Actividad, Canales, Horarios y Tipos con filtros compartidos.
+- `frontend/src/sections/ConversationsSection.tsx`: KPI negativo, Temas, Sentimiento, Registros paginados con detalle y Exploración; CSV de la página visible con neutralización de fórmulas. Seleccionar un canal en Participación abre los registros filtrados con el mismo periodo.
+- `frontend/src/sections/EventsSection.tsx`: Intereses, Asistencia, Difusión, Actividad y Región con filtros de interés/plataforma/tramo. Actividad usa una línea diaria para conversaciones del tema de eventos y RSVP por tipo, con periodo propio. Los valores nulos de asistencia se distinguen del cero; RSVP no se presenta como asistencia confirmada.
+- `frontend/src/sections/ResumenTrend.tsx`: línea recta sobre fechas diarias continuas. `ExploreSection.tsx`: exportación CSV protegida ante fórmulas.
+
+## Comprobaciones realizadas
+
+- `npm run build`: PASS (TypeScript y Vite).
+- `python -m py_compile` en los tres módulos Python modificados: PASS.
+- `scripts/test_metricas_http.py` en el entorno aislado de QA ya existente: PASS. El Python global de la máquina no tiene `anyio` completo; no se modificó.
+- Privacidad: se recorrieron las 1,068 filas de `/datos/usuarios` en páginas; ninguna persona sin consentimiento recibió país en la respuesta.
+- HTTP local con JWT de prueba y base de datos real en **solo lectura**: cuatro rutas V2 y dos listados responden 200; sin JWT se rechaza. Resumen y Participación: 207 interacciones / 136 participantes en la ventana de 30 días. Sus sumas diarias, semanales, por canal, tipo y 168 celdas del mapa cuadran. Temas y sentimientos suman 207. Intereses de Eventos suman 1,068 usuarios, 249 con asistencia previa y 496 asistencias históricas; la actividad contiene 30 conversaciones de eventos y 6 RSVP de cualquier tema. La búsqueda sin coincidencias, paginación, filtro exacto de tema y filtros inválidos se comprobaron. No se hicieron POST, PUT ni DELETE.
+- Navegador local con API local y datos reales, token sintético, escritura bloqueada: PASS a 1440 y 375 px en Resumen, Participación, Retención, Conversaciones y Eventos; sin errores JS ni overflow horizontal. Se comprobó el salto Canal → Registros, el detalle de interacción sin ubicación y que el hash `#eventos` resiste recarga. Prueba: `C:/Users/kevin/Documents/Codex/2026-11-23/busc/community360-v2-browser-test.cjs`; capturas locales en esa misma carpeta.
+- `git diff --check`: PASS. Los avisos de conversión LF/CRLF pertenecen al entorno Windows.
+
+## Límites y siguientes decisiones
+
+1. **Alcance de Eventos:** la tabla `interacciones` sí permite contar por día el tema `eventos_convenciones` y el tipo `rsvp_evento`; el catálogo contiene ambos. Los seis RSVP actuales corresponden a otros temas y se presentan como serie separada. No existe una entidad de eventos individuales, fechas programadas ni asistentes confirmados; el panel no afirma esos datos. Solo haría falta un modelo nuevo si se solicita ese nivel de gestión.
+2. **Sin tiempo real por decisión de Kevin.** Los datos se vuelven a pedir al abrir la vista, cambiar filtros o usar «Actualizar datos» en Resumen. Las pruebas T01–T07 del PDF que exigían actualización automática por WebSocket ya no son criterios aplicables. Los endpoints CRUD de Postman siguen existiendo, sin botón CRUD en el panel.
+3. **Roles:** la API sigue usando JWT válido como requisito de lectura y escritura. No se cambió el modelo de permisos porque no hay una política de roles confirmada para esta nueva versión. Conviene definirla antes de restringir o ampliar escrituras.
+4. **Publicación pendiente:** este trabajo está local. `AGENTS.md` exige OK específico de Kevin para cada push y cada despliegue. Al publicar, desplegar backend primero (las nuevas rutas son aditivas) y luego frontend; repetir revisión de las rutas y vistas en Vercel/Render.
+5. El repositorio ya contenía documentos modificados y archivos no rastreados antes de esta tarea; se preservaron. Al preparar un commit, incluir únicamente los archivos de este hito y la documentación de continuidad.
