@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
-import { Activity, AlertTriangle, ArrowRight, ArrowUpRight, BarChart3, CalendarDays, Database, Home, LockKeyhole, LogOut, MessageSquareText, Radio, ShieldAlert, SlidersHorizontal, TrendingDown, TrendingUp, Users, Wifi, WifiOff } from 'lucide-react'
+import { Activity, AlertTriangle, ArrowRight, ArrowUpRight, BarChart3, CalendarDays, Database, Home, LockKeyhole, LogOut, MessageSquareText, ShieldAlert, SlidersHorizontal, TrendingDown, TrendingUp, Users, Wifi, WifiOff } from 'lucide-react'
 import { API_URL, apiFetch, type EstatusRow, type Interaction, type Kpis, type SentimientoRow, type UsuarioRow, WS_URL } from './lib/api'
 import { Badge, Button, Card, ChartSkeleton, QuickQuestionRow, type DashboardPayload, type ChartPayload, type DeviceOption } from './shared'
 
@@ -407,15 +407,6 @@ function SectionPlaceholder({ title, note }: { title: string; note: string }) {
   </Card>
 }
 
-function RealtimePanel({ kpis, connected, lastUpdate, format }: { kpis?: Kpis; connected: boolean; lastUpdate: Date | null; format: Intl.NumberFormat }) {
-  const stats: [string, number | undefined][] = [['Usuarios', kpis?.total_usuarios], ['Interacciones', kpis?.total_interacciones], ['Con permiso', kpis?.usuarios_con_consentimiento], ['Permiso %', kpis?.porcentaje_consentimiento]]
-  return <div className="space-y-4">
-    <div className="flex flex-wrap items-center gap-2.5"><span className={`live-indicator h-2.5 w-2.5 rounded-full ${connected ? 'bg-emerald-400' : 'bg-slate-600'}`} /><span className="text-sm" style={{ color: 'var(--text-2)' }}>{connected ? 'Conexión en vivo (WebSocket)' : 'Reconectando…'}</span>{lastUpdate && <span className="text-xs" style={{ color: 'var(--text-3)' }}>· Última actualización {lastUpdate.toLocaleTimeString('es-MX')}</span>}</div>
-    <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">{stats.map(([label, value], i) => <Card key={label} className="reveal-card p-5" style={{ '--stagger-index': i } as CSSProperties}><p className="text-sm" style={{ color: 'var(--text-2)' }}>{label}</p><p className="mt-3 font-code text-2xl font-semibold text-white">{value === undefined || value === null ? '\u2014' : label === 'Permiso %' ? `${Number(value).toFixed(1)}%` : format.format(Number(value))}</p></Card>)}</div>
-    <p className="text-xs" style={{ color: 'var(--text-3)' }}>Estos indicadores se recalculan en el servidor y llegan por WebSocket. Las altas, cambios y bajas hechas desde Postman se reflejan aquí en vivo.</p>
-  </div>
-}
-
 function Dashboard({ token, onLogout }: { token: string; onLogout: () => void }) {
   const [data, setData] = useState<DashboardPayload | null>(null)
   const [error, setError] = useState('')
@@ -427,7 +418,7 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
   const [charts, setCharts] = useState<ChartPayload | null>(null)
   const [chartError, setChartError] = useState('')
   const [chartReload, setChartReload] = useState(0)
-  const [activeSection, setActiveSection] = useState<'resumen' | 'participacion' | 'retencion' | 'moderacion' | 'eventos' | 'explorador' | 'tiempo-real' | 'calidad'>('resumen')
+  const [activeSection, setActiveSection] = useState<'resumen' | 'participacion' | 'retencion' | 'moderacion' | 'eventos' | 'explorador' | 'calidad'>('resumen')
   const retries = useRef(0)
   const countUpPlayed = useRef<Record<string, { current: boolean }>>({})
   const reducedMotion = useReducedMotion()
@@ -537,7 +528,6 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
       { id: 'explorador' as const, label: 'Explorador', icon: SlidersHorizontal },
     ] },
     { label: 'Sistema', items: [
-      { id: 'tiempo-real' as const, label: 'Tiempo real', icon: Radio },
       { id: 'calidad' as const, label: 'Calidad de datos', icon: Database },
     ] },
   ]
@@ -624,7 +614,6 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
       {activeSection === 'explorador' && <InteractionsSection token={token} format={format} />}
       {activeSection === 'moderacion' && <Suspense fallback={<div className="grid min-h-[320px] place-items-center text-sm text-slate-500">Cargando…</div>}><ExploreSection initialSentiment="negativo" token={token} reducedMotion={reducedMotion} /></Suspense>}
       {activeSection === 'retencion' && <RetentionSection token={token} statuses={data?.statuses ?? null} format={format} />}
-      {activeSection === 'tiempo-real' && <RealtimePanel kpis={kpis} connected={connected} lastUpdate={lastUpdate} format={format} />}
       {activeSection === 'eventos' && <SectionPlaceholder title="Eventos" note="Esta vista cruzará intereses declarados con asistencia previa. Requiere un endpoint de asistencia/eventos que aún no existe en la API; se construirá con datos reales, sin inventar nada." />}
       {activeSection === 'calidad' && <SectionPlaceholder title="Calidad de datos" note="Mostrará registros recibidos, válidos, en cuarentena y consentimiento desde la bitácora del ETL (bitacora_carga / cuarentena_interacciones). Requiere un endpoint de lectura que se agregará al backend." />}
       <footer className="mt-8 flex items-center justify-between border-t border-slate-800/70 pt-4 text-xs text-slate-600"><span>COMMUNITY 360</span><span>Panel de gestión de comunidad</span></footer>
