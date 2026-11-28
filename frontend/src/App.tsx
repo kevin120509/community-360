@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
-import { Activity, AlertTriangle, ArrowRight, ArrowUpRight, BarChart3, Home, LockKeyhole, LogOut, MessageSquareText, Pencil, Plus, ShieldAlert, SlidersHorizontal, Trash2, TrendingDown, TrendingUp, Users, Wifi, WifiOff } from 'lucide-react'
-import { API_URL, apiFetch, apiSend, type EstatusRow, type Interaction, type Kpis, type SentimientoRow, type UsuarioRow, WS_URL } from './lib/api'
+import { Activity, AlertTriangle, ArrowRight, ArrowUpRight, BarChart3, CalendarDays, Database, Home, LockKeyhole, LogOut, MessageSquareText, Radio, ShieldAlert, SlidersHorizontal, TrendingDown, TrendingUp, Users, Wifi, WifiOff } from 'lucide-react'
+import { API_URL, apiFetch, type EstatusRow, type Interaction, type Kpis, type SentimientoRow, type UsuarioRow, WS_URL } from './lib/api'
 import { Badge, Button, Card, ChartSkeleton, QuickQuestionRow, type DashboardPayload, type ChartPayload, type DeviceOption } from './shared'
 
 // --- Cálculos de las 3 señales del Resumen (puros, se derivan de los datos ya cargados) ---
@@ -101,22 +101,22 @@ function Login({ onLogin }: { onLogin: (token: string) => void }) {
   }
 
   return <main className="login-shell relative grid min-h-screen place-items-center overflow-hidden px-5 py-12">
-    <div className="pointer-events-none absolute -right-40 -top-44 h-[32rem] w-[32rem] rounded-full border border-blue-900/30" />
-    <div className="pointer-events-none absolute -right-24 -top-28 h-[24rem] w-[24rem] rounded-full border border-blue-900/25" />
-    <div className="pointer-events-none absolute bottom-0 left-0 h-72 w-72 bg-blue-950/20 blur-3xl" />
+    <div className="pointer-events-none absolute -right-40 -top-44 h-[32rem] w-[32rem] rounded-full border border-emerald-900/30" />
+    <div className="pointer-events-none absolute -right-24 -top-28 h-[24rem] w-[24rem] rounded-full border border-emerald-900/25" />
+    <div className="pointer-events-none absolute bottom-0 left-0 h-72 w-72 bg-emerald-950/20 blur-3xl" />
     <div className="relative w-full max-w-md">
       <div className="mb-8 flex items-center gap-3">
-        <div className="brand-mark grid h-11 w-11 place-items-center rounded-2xl border border-blue-400/30 bg-blue-500/10 text-blue-200"><Activity size={22} /></div>
-        <div><p className="font-code text-xs text-blue-300">COMMUNITY</p><h1 className="text-xl font-semibold tracking-wide text-white">360</h1></div>
+        <div className="brand-mark grid h-11 w-11 place-items-center rounded-2xl border border-emerald-400/30 bg-emerald-500/10 text-emerald-200"><Activity size={22} /></div>
+        <div><p className="font-code text-xs text-emerald-300">COMMUNITY</p><h1 className="text-xl font-semibold tracking-wide text-white">360</h1></div>
       </div>
       <Card className="login-card p-7 sm:p-9">
         <div className="mb-8"><Badge tone="slate">Panel de gestión</Badge><h2 className="mt-5 text-2xl font-semibold text-white">Inicia sesión</h2><p className="mt-2 text-sm leading-6 text-slate-400">Accede a las métricas y actividad de tu comunidad.</p></div>
         <form onSubmit={submit} className="space-y-5">
           <label className="block text-sm font-medium text-slate-300">Usuario
-            <input autoComplete="username" required value={usuario} onChange={e => setUsuario(e.target.value)} className="mt-2 block w-full rounded-lg border border-slate-700 bg-[#080d18] px-3.5 py-3 text-white placeholder:text-slate-600 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20" placeholder="Tu usuario" />
+            <input autoComplete="username" required value={usuario} onChange={e => setUsuario(e.target.value)} className="mt-2 block w-full rounded-lg border border-slate-700 bg-[#141E19] px-3.5 py-3 text-white placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20" placeholder="Tu usuario" />
           </label>
           <label className="block text-sm font-medium text-slate-300">Contraseña
-            <input autoComplete="current-password" required type="password" value={password} onChange={e => setPassword(e.target.value)} className="mt-2 block w-full rounded-lg border border-slate-700 bg-[#080d18] px-3.5 py-3 text-white placeholder:text-slate-600 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20" placeholder="Tu contraseña" />
+            <input autoComplete="current-password" required type="password" value={password} onChange={e => setPassword(e.target.value)} className="mt-2 block w-full rounded-lg border border-slate-700 bg-[#141E19] px-3.5 py-3 text-white placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20" placeholder="Tu contraseña" />
           </label>
           {error && <p role="alert" className="rounded-lg border border-red-500/30 bg-red-950/30 px-3.5 py-3 text-sm text-red-300">{error}</p>}
           <Button type="submit" disabled={loading}>{loading ? 'Conectando…' : 'Entrar'}<ArrowUpRight size={16} /></Button>
@@ -165,7 +165,7 @@ function Metric({ title, value, detail, icon, accent = 'blue', loading = false, 
   const animated = useCountUp(value ?? 0, title === 'Sentimiento promedio' ? 3 : title === 'Permiso de datos' ? 1 : 0, value !== null, reducedMotion, played)
   const shown = value === null ? '—' : title === 'Permiso de datos' ? `${animated.toFixed(1)}%` : title === 'Sentimiento promedio' ? animated.toFixed(3) : new Intl.NumberFormat('es-MX').format(animated)
   return <Card style={{ '--stagger-index': order } as CSSProperties} className={`metric-card p-5 transition-colors duration-200 hover:border-slate-700 ${loading ? 'skeleton-card' : 'reveal-card'}`}>
-    <div className="flex items-start justify-between"><p className="text-sm text-slate-400">{title}</p><span className={`grid h-9 w-9 place-items-center rounded-lg ${accent === 'blue' ? 'bg-blue-500/10 text-blue-300' : 'bg-amber-500/10 text-amber-300'}`}>{icon}</span></div>
+    <div className="flex items-start justify-between"><p className="text-sm text-slate-400">{title}</p><span className={`grid h-9 w-9 place-items-center rounded-lg ${accent === 'blue' ? 'bg-emerald-500/10 text-emerald-300' : 'bg-amber-500/10 text-amber-300'}`}>{icon}</span></div>
     <p className={`mt-5 font-code text-3xl font-medium tracking-tight text-white ${loading ? 'skeleton-line skeleton-number' : ''}`}>{loading ? '' : shown}</p><p className={`mt-2 text-xs text-slate-500 ${loading ? 'skeleton-line skeleton-detail' : ''}`}>{loading ? '' : detail}</p>
   </Card>
 }
@@ -222,162 +222,7 @@ function UserProfileModal({ userId, token, onClose }: { userId: string; token: s
   </div>
 }
 
-// --- CRUD de interacciones (Fase 5): crear, editar y borrar desde la pantalla. ---
-// El backend ya expone POST/PUT/DELETE /datos/interacciones; aquí solo se operan.
-const SENTIMIENTO_OPCIONES = [
-  { value: 'sin_valoracion', label: 'Sin valoración', num: null },
-  { value: 'positivo', label: 'Positivo (a gusto)', num: 0.5 },
-  { value: 'neutral', label: 'Neutral', num: 0 },
-  { value: 'negativo', label: 'Negativo (queja)', num: -0.5 },
-] as const
-
-function bucketSentimiento(valor: number | null | undefined): string {
-  if (valor === null || valor === undefined) return 'sin_valoracion'
-  if (valor > 0.15) return 'positivo'
-  if (valor < -0.15) return 'negativo'
-  return 'neutral'
-}
-
-function fechaParaInput(iso: string | null): string {
-  if (!iso) return ''
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return ''
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
-}
-
-function InteractionFormModal({ token, mode, initial, deviceOptions, suggestions, onClose, onSaved }: {
-  token: string
-  mode: 'crear' | 'editar'
-  initial: Interaction | null
-  deviceOptions: DeviceOption[]
-  suggestions: { canal: string[]; tipo: string[]; tema: string[]; idioma: string[] }
-  onClose: () => void
-  onSaved: (message: string) => void
-}) {
-  const [idUsuario, setIdUsuario] = useState(initial ? String(initial.id_usuario) : '')
-  const [canal, setCanal] = useState(initial?.canal ?? '')
-  const [tipo, setTipo] = useState(initial?.tipo ?? '')
-  const [tema, setTema] = useState(initial?.tema ?? '')
-  const [idioma, setIdioma] = useState(initial?.idioma ?? '')
-  const [dispositivo, setDispositivo] = useState(initial?.dispositivo ?? '')
-  const [texto, setTexto] = useState('')
-  const initialBucket = bucketSentimiento(initial?.sentimiento)
-  const [sentimiento, setSentimiento] = useState(initialBucket)
-  const [reacciones, setReacciones] = useState(initial ? String(initial.reacciones_recibidas) : '0')
-  const [fecha, setFecha] = useState(initial ? fechaParaInput(initial.fecha_hora) : '')
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
-  const closeRef = useRef<HTMLButtonElement>(null)
-  const savingRef = useRef(false)
-  savingRef.current = saving
-  const onCloseRef = useRef(onClose)
-  onCloseRef.current = onClose
-
-  useEffect(() => {
-    const previouslyFocused = document.activeElement as HTMLElement | null
-    closeRef.current?.focus()
-    const handleKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape' && !savingRef.current) onCloseRef.current() }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => { window.removeEventListener('keydown', handleKeyDown); previouslyFocused?.focus() }
-  }, [])
-
-  async function submit(event: FormEvent) {
-    event.preventDefault()
-    setError('')
-    if (mode === 'crear' && !idUsuario.trim()) { setError('Escribe el ID del usuario (debe existir en el padrón).'); return }
-    const numSent = SENTIMIENTO_OPCIONES.find(option => option.value === sentimiento)?.num ?? null
-    setSaving(true)
-    try {
-      if (mode === 'crear') {
-        const body: Record<string, unknown> = {
-          id_usuario: idUsuario.trim(),
-          canal: canal.trim() || null,
-          tipo: tipo.trim() || null,
-          tema: tema.trim() || null,
-          idioma: idioma.trim() || null,
-          dispositivo: dispositivo.trim() || null,
-          texto: texto.trim() || null,
-          sentimiento: numSent,
-          reacciones_recibidas: Number(reacciones) || 0,
-        }
-        if (fecha) body.fecha_hora = fecha
-        await apiSend('/datos/interacciones', token, 'POST', body)
-        onSaved('Interacción creada.')
-      } else if (initial) {
-        const body: Record<string, unknown> = {
-          canal: canal.trim() || null,
-          tipo: tipo.trim() || null,
-          tema: tema.trim() || null,
-          idioma: idioma.trim() || null,
-          dispositivo: dispositivo.trim() || null,
-          reacciones_recibidas: Number(reacciones) || 0,
-        }
-        if (texto.trim()) body.texto = texto.trim()
-        if (fecha) body.fecha_hora = fecha
-        if (sentimiento !== initialBucket) body.sentimiento = numSent
-        await apiSend(`/datos/interacciones/${encodeURIComponent(String(initial.id_interaccion))}`, token, 'PUT', body)
-        onSaved('Interacción actualizada.')
-      }
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'No se pudo guardar.')
-      setSaving(false)
-    }
-  }
-
-  const field = 'interaction-filter-control w-full'
-  return <div className="interaction-modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget && !saving) onClose() }}>
-    <section className="interaction-detail-panel" role="dialog" aria-modal="true" aria-labelledby="interaction-form-title">
-      <div className="interaction-detail-heading"><div><p className="text-xs font-semibold uppercase tracking-wider text-blue-300">{mode === 'crear' ? 'Nueva interacción' : 'Editar interacción'}</p><h2 id="interaction-form-title" className="mt-1 text-xl font-semibold text-white">{mode === 'crear' ? 'Registrar una conversación' : `Interacción ${initial?.id_interaccion ?? ''}`}</h2></div><button ref={closeRef} type="button" className="interaction-close" onClick={onClose} disabled={saving}>Cerrar</button></div>
-      <form onSubmit={submit} className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <label className="flex flex-col gap-1 text-xs text-slate-400 sm:col-span-2">Usuario (ID){mode === 'crear' && <span className="text-slate-500"> — debe existir; copia un ID de la tabla</span>}<input className={field} value={idUsuario} onChange={event => setIdUsuario(event.target.value)} disabled={mode === 'editar'} placeholder="p. ej. U-00042" /></label>
-        <label className="flex flex-col gap-1 text-xs text-slate-400">Canal<input className={field} list="sugef-canal" value={canal} onChange={event => setCanal(event.target.value)} placeholder="App, Web…" /></label>
-        <label className="flex flex-col gap-1 text-xs text-slate-400">Tipo<input className={field} list="sugef-tipo" value={tipo} onChange={event => setTipo(event.target.value)} placeholder="Mensaje, reacción…" /></label>
-        <label className="flex flex-col gap-1 text-xs text-slate-400">Tema<input className={field} list="sugef-tema" value={tema} onChange={event => setTema(event.target.value)} placeholder="Tema de la conversación" /></label>
-        <label className="flex flex-col gap-1 text-xs text-slate-400">Idioma<input className={field} list="sugef-idioma" value={idioma} onChange={event => setIdioma(event.target.value)} placeholder="Español…" /></label>
-        <label className="flex flex-col gap-1 text-xs text-slate-400">Dispositivo<select className={field} value={dispositivo} onChange={event => setDispositivo(event.target.value)}><option value="">Sin especificar</option>{deviceOptions.map(option => <option key={String(option.id_dispositivo)} value={option.nombre}>{option.nombre}</option>)}</select></label>
-        <label className="flex flex-col gap-1 text-xs text-slate-400">Ánimo (sentimiento)<select className={field} value={sentimiento} onChange={event => setSentimiento(event.target.value)}>{SENTIMIENTO_OPCIONES.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
-        <label className="flex flex-col gap-1 text-xs text-slate-400">Reacciones<input className={field} type="number" min={0} value={reacciones} onChange={event => setReacciones(event.target.value)} /></label>
-        <label className="flex flex-col gap-1 text-xs text-slate-400">Fecha y hora{mode === 'crear' && <span className="text-slate-500"> — vacío = ahora</span>}<input className={field} type="datetime-local" value={fecha} onChange={event => setFecha(event.target.value)} /></label>
-        <label className="flex flex-col gap-1 text-xs text-slate-400 sm:col-span-2">Texto (opcional)<textarea className={field} rows={2} value={texto} onChange={event => setTexto(event.target.value)} placeholder={mode === 'editar' ? 'Déjalo vacío para no cambiar el texto' : 'Contenido de la conversación'} /></label>
-        {error && <p role="alert" className="text-sm text-rose-300 sm:col-span-2">{error}</p>}
-        <div className="mt-1 flex justify-end gap-2 sm:col-span-2"><Button variant="ghost" onClick={onClose} disabled={saving}>Cancelar</Button><Button type="submit" disabled={saving}>{saving ? 'Guardando…' : mode === 'crear' ? 'Crear' : 'Guardar cambios'}</Button></div>
-      </form>
-      <datalist id="sugef-canal">{suggestions.canal.map(value => <option key={value} value={value} />)}</datalist>
-      <datalist id="sugef-tipo">{suggestions.tipo.map(value => <option key={value} value={value} />)}</datalist>
-      <datalist id="sugef-tema">{suggestions.tema.map(value => <option key={value} value={value} />)}</datalist>
-      <datalist id="sugef-idioma">{suggestions.idioma.map(value => <option key={value} value={value} />)}</datalist>
-    </section>
-  </div>
-}
-
-function ConfirmDeleteModal({ interaction, token, onClose, onDeleted }: { interaction: Interaction; token: string; onClose: () => void; onDeleted: (message: string) => void }) {
-  const [deleting, setDeleting] = useState(false)
-  const [error, setError] = useState('')
-  const closeRef = useRef<HTMLButtonElement>(null)
-  useEffect(() => { closeRef.current?.focus() }, [])
-  async function confirm() {
-    setError('')
-    setDeleting(true)
-    try {
-      await apiSend(`/datos/interacciones/${encodeURIComponent(String(interaction.id_interaccion))}`, token, 'DELETE')
-      onDeleted('Interacción eliminada.')
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'No se pudo eliminar.')
-      setDeleting(false)
-    }
-  }
-  return <div className="interaction-modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget && !deleting) onClose() }}>
-    <section className="interaction-detail-panel" role="alertdialog" aria-modal="true" aria-labelledby="confirm-delete-title" style={{ maxWidth: '28rem' }}>
-      <h2 id="confirm-delete-title" className="text-lg font-semibold text-white">Eliminar interacción</h2>
-      <p className="mt-2 text-sm text-slate-400">Se borrará la interacción <span className="font-code text-slate-200">{String(interaction.id_interaccion)}</span>{interaction.tema ? ` sobre «${interaction.tema}»` : ''}. Esta acción no se puede deshacer.</p>
-      {error && <p role="alert" className="mt-3 text-sm text-rose-300">{error}</p>}
-      <div className="mt-5 flex justify-end gap-2"><Button variant="ghost" onClick={onClose} disabled={deleting}>Cancelar</Button><button ref={closeRef} type="button" onClick={confirm} disabled={deleting} className="ui-button inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-rose-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-rose-500 disabled:cursor-not-allowed disabled:opacity-50">{deleting ? 'Eliminando…' : 'Eliminar'}</button></div>
-    </section>
-  </div>
-}
-
-function InteractionsSection({ token, format, onChanged }: { token: string; format: Intl.NumberFormat; onChanged: () => void }) {
+function InteractionsSection({ token, format }: { token: string; format: Intl.NumberFormat }) {
   const [devices, setDevices] = useState<DeviceOption[]>([])
   const [rows, setRows] = useState<Interaction[]>([])
   const [loading, setLoading] = useState(true)
@@ -389,26 +234,6 @@ function InteractionsSection({ token, format, onChanged }: { token: string; form
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [selectedUser, setSelectedUser] = useState<string | null>(null)
-  const [reloadKey, setReloadKey] = useState(0)
-  const [formOpen, setFormOpen] = useState(false)
-  const [formMode, setFormMode] = useState<'crear' | 'editar'>('crear')
-  const [formInitial, setFormInitial] = useState<Interaction | null>(null)
-  const [pendingDelete, setPendingDelete] = useState<Interaction | null>(null)
-  const [note, setNote] = useState('')
-  const suggestions = useMemo(() => ({
-    canal: Array.from(new Set(rows.map(row => row.canal).filter(Boolean))),
-    tipo: Array.from(new Set(rows.map(row => row.tipo).filter(Boolean))),
-    tema: Array.from(new Set(rows.map(row => row.tema).filter(Boolean))),
-    idioma: Array.from(new Set(rows.map(row => row.idioma).filter(Boolean))),
-  }), [rows])
-  useEffect(() => {
-    if (!note) return
-    const timer = window.setTimeout(() => setNote(''), 4000)
-    return () => window.clearTimeout(timer)
-  }, [note])
-  function openCreate() { setFormMode('crear'); setFormInitial(null); setFormOpen(true) }
-  function openEdit(item: Interaction) { setFormMode('editar'); setFormInitial(item); setFormOpen(true) }
-  function handleSaved(message: string) { setFormOpen(false); setPendingDelete(null); setReloadKey(key => key + 1); setNote(message); onChanged() }
 
   useEffect(() => {
     let active = true
@@ -438,7 +263,7 @@ function InteractionsSection({ token, format, onChanged }: { token: string; form
       .catch(reason => { if (active) { setRows([]); setError(reason instanceof Error ? reason.message : 'No se pudieron cargar las interacciones.') } })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [token, device, sentiment, debouncedTopic, from, to, reloadKey])
+  }, [token, device, sentiment, debouncedTopic, from, to])
 
   function clearFilters() {
     setDevice('')
@@ -483,7 +308,7 @@ function InteractionsSection({ token, format, onChanged }: { token: string; form
     <Card className="data-table-card overflow-hidden">
       <div className="interaction-card-heading flex items-center justify-between gap-3 px-5 py-4 sm:px-6">
         <div><h2 className="text-sm font-semibold text-slate-100">Últimas interacciones</h2><p className="mt-1 text-xs text-slate-500">Filtra las interacciones y selecciona una fila para ver el perfil</p></div>
-        <div className="flex items-center gap-2"><Badge>{loading ? 'Cargando' : `${rows.length} interacciones`}</Badge><Button onClick={openCreate} ariaLabel="Nueva interacción"><Plus size={16} />Nueva</Button></div>
+        <Badge>{loading ? 'Cargando' : `${rows.length} interacciones`}</Badge>
       </div>
       <QuickQuestionRow label="Atajos:" items={[
         { text: 'Todas', active: !device && !sentiment && !topic && !from && !to, onClick: () => applyQuickFilter({}) },
@@ -500,15 +325,12 @@ function InteractionsSection({ token, format, onChanged }: { token: string; form
         <label>Hasta<input className={inputClass} type="date" value={to} onChange={event => setTo(event.target.value)} /></label>
         <div className="interaction-filter-actions"><Button variant="ghost" onClick={clearFilters}>Limpiar</Button><Button onClick={exportCsv} disabled={!rows.length}>Exportar CSV</Button></div>
       </div>
-      {note && <p role="status" className="px-5 py-2 text-sm text-emerald-300">{note}</p>}
       {error && <p role="alert" className="px-5 py-3 text-sm text-red-300">{error}</p>}
-      <div className="table-scroll overflow-x-auto"><table className="w-full min-w-[880px] border-collapse text-left text-sm"><thead className="border-y border-slate-800 bg-slate-900/40 text-xs text-slate-500"><tr>{['Fecha', 'Usuario', 'Canal', 'Tema', 'Dispositivo', 'Sentimiento', 'Reacciones', 'Acciones'].map(item => <th key={item} className="px-5 py-3 font-medium">{item}</th>)}</tr></thead><tbody className="divide-y divide-slate-800/70">{rows.map(item => <tr key={item.id_interaccion} tabIndex={0} onClick={() => openUser(item.id_usuario)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openUser(item.id_usuario) } }} aria-label={`Ver perfil de usuario ${item.id_usuario}`} className="interaction-row"><td className="whitespace-nowrap px-5 py-3.5 font-code text-xs text-slate-400">{item.fecha_hora ? new Date(item.fecha_hora).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' }) : '—'}</td><td className="px-5 py-3.5 text-slate-300">{item.id_usuario}</td><td className="px-5 py-3.5"><Badge tone="slate">{item.canal}</Badge></td><td className="px-5 py-3.5 text-slate-300">{item.tema}</td><td className="px-5 py-3.5 text-slate-400">{item.dispositivo ?? '—'}</td><td className={`px-5 py-3.5 font-code text-xs ${item.sentimiento === null ? 'text-slate-400' : item.sentimiento >= 0 ? 'text-emerald-400' : 'text-amber-400'}`}>{item.sentimiento === null ? 'Sin valoración' : item.sentimiento.toFixed(3)}</td><td className="px-5 py-3.5 font-code text-xs text-slate-400">{format.format(item.reacciones_recibidas)}</td><td className="px-5 py-3.5"><div className="flex items-center gap-1.5"><button type="button" onClick={event => { event.stopPropagation(); openEdit(item) }} aria-label={`Editar interacción ${item.id_interaccion}`} className="rounded-md border border-slate-700 p-1.5 text-slate-300 transition-colors hover:border-blue-400 hover:text-blue-300"><Pencil size={14} /></button><button type="button" onClick={event => { event.stopPropagation(); setPendingDelete(item) }} aria-label={`Eliminar interacción ${item.id_interaccion}`} className="rounded-md border border-slate-700 p-1.5 text-slate-300 transition-colors hover:border-rose-400 hover:text-rose-300"><Trash2 size={14} /></button></div></td></tr>)}</tbody></table>
+      <div className="table-scroll overflow-x-auto"><table className="w-full min-w-[880px] border-collapse text-left text-sm"><thead className="border-y border-slate-800 bg-slate-900/40 text-xs text-slate-500"><tr>{['Fecha', 'Usuario', 'Canal', 'Tema', 'Dispositivo', 'Sentimiento', 'Reacciones'].map(item => <th key={item} className="px-5 py-3 font-medium">{item}</th>)}</tr></thead><tbody className="divide-y divide-slate-800/70">{rows.map(item => <tr key={item.id_interaccion} tabIndex={0} onClick={() => openUser(item.id_usuario)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openUser(item.id_usuario) } }} aria-label={`Ver perfil de usuario ${item.id_usuario}`} className="interaction-row"><td className="whitespace-nowrap px-5 py-3.5 font-code text-xs text-slate-400">{item.fecha_hora ? new Date(item.fecha_hora).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' }) : '—'}</td><td className="px-5 py-3.5 text-slate-300">{item.id_usuario}</td><td className="px-5 py-3.5"><Badge tone="slate">{item.canal}</Badge></td><td className="px-5 py-3.5 text-slate-300">{item.tema}</td><td className="px-5 py-3.5 text-slate-400">{item.dispositivo ?? '—'}</td><td className={`px-5 py-3.5 font-code text-xs ${item.sentimiento === null ? 'text-slate-400' : item.sentimiento >= 0 ? 'text-emerald-400' : 'text-amber-400'}`}>{item.sentimiento === null ? 'Sin valoración' : item.sentimiento.toFixed(3)}</td><td className="px-5 py-3.5 font-code text-xs text-slate-400">{format.format(item.reacciones_recibidas)}</td></tr>)}</tbody></table>
         {!loading && !error && rows.length === 0 && <div className="px-5 py-10 text-center text-sm text-slate-400">Sin resultados</div>}
         {loading && <div role="status" className="px-5 py-5 text-center text-sm text-slate-500">Cargando interacciones…</div>}
       </div>
     </Card>
-    {formOpen && <InteractionFormModal token={token} mode={formMode} initial={formInitial} deviceOptions={devices} suggestions={suggestions} onClose={() => setFormOpen(false)} onSaved={handleSaved} />}
-    {pendingDelete && <ConfirmDeleteModal interaction={pendingDelete} token={token} onClose={() => setPendingDelete(null)} onDeleted={handleSaved} />}
     {selectedUser && <UserProfileModal userId={selectedUser} token={token} onClose={() => setSelectedUser(null)} />}
   </>
 }
@@ -546,7 +368,7 @@ function RetentionSection({ token, statuses, format }: { token: string; statuses
   const grupoTotal = pills.find(pill => pill.key === grupo)?.value
 
   return <div className="retention-section space-y-4">
-    <div className="dashboard-intro mb-1"><p className="section-eyebrow text-sm text-blue-300">COMMUNITY 360 <span aria-hidden="true">/</span> RETENCIÓN</p><h2 className="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-3xl">Seguimiento de usuarios</h2><p className="mt-2 text-sm text-slate-400">Revisa primero el grupo en riesgo y su última actividad. Los estados provienen del archivo importado; no se recalculan al registrar interacciones.</p></div>
+    <div className="dashboard-intro mb-1"><p className="section-eyebrow text-sm text-emerald-300">COMMUNITY 360 <span aria-hidden="true">/</span> RETENCIÓN</p><h2 className="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-3xl">Seguimiento de usuarios</h2><p className="mt-2 text-sm text-slate-400">Revisa primero el grupo en riesgo y su última actividad. Los estados provienen del archivo importado; no se recalculan al registrar interacciones.</p></div>
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
       {pills.map(pill => <button key={pill.key} type="button" onClick={() => setGrupo(pill.key as 'activo' | 'en_riesgo' | 'inactivo')} aria-pressed={grupo === pill.key} className={`reveal-card rounded-2xl border p-5 text-left transition-all ${RETENTION_TONES[pill.tone]} ${grupo === pill.key ? 'ring-2 ring-white/40' : 'opacity-75 hover:opacity-100'}`}><p className="text-sm font-medium opacity-90">{pill.label}</p><p className="mt-3 font-code text-3xl font-semibold tracking-tight text-white">{pill.value === undefined ? '—' : format.format(pill.value)}</p><p className="mt-2 text-xs opacity-80">{pill.hint}</p></button>)}
     </div>
@@ -568,6 +390,23 @@ function RetentionSection({ token, statuses, format }: { token: string; statuses
   </div>
 }
 
+function SectionPlaceholder({ title, note }: { title: string; note: string }) {
+  return <Card className="reveal-card p-8 text-center">
+    <h2 className="text-lg font-semibold text-white">{title}</h2>
+    <p className="mx-auto mt-3 max-w-xl text-sm leading-6" style={{ color: 'var(--text-2)' }}>{note}</p>
+    <p className="mt-4 inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs" style={{ borderColor: 'var(--border)', color: 'var(--text-3)' }}>Pr\u00f3ximamente \u00b7 solo datos reales</p>
+  </Card>
+}
+
+function RealtimePanel({ kpis, connected, lastUpdate, format }: { kpis?: Kpis; connected: boolean; lastUpdate: Date | null; format: Intl.NumberFormat }) {
+  const stats: [string, number | undefined][] = [['Usuarios', kpis?.total_usuarios], ['Interacciones', kpis?.total_interacciones], ['Con permiso', kpis?.usuarios_con_consentimiento], ['Permiso %', kpis?.porcentaje_consentimiento]]
+  return <div className="space-y-4">
+    <div className="flex flex-wrap items-center gap-2.5"><span className={`live-indicator h-2.5 w-2.5 rounded-full ${connected ? 'bg-emerald-400' : 'bg-slate-600'}`} /><span className="text-sm" style={{ color: 'var(--text-2)' }}>{connected ? 'Conexi\u00f3n en vivo (WebSocket)' : 'Reconectando\u2026'}</span>{lastUpdate && <span className="text-xs" style={{ color: 'var(--text-3)' }}>\u00b7 \u00daltima actualizaci\u00f3n {lastUpdate.toLocaleTimeString('es-MX')}</span>}</div>
+    <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">{stats.map(([label, value], i) => <Card key={label} className="reveal-card p-5" style={{ '--stagger-index': i } as CSSProperties}><p className="text-sm" style={{ color: 'var(--text-2)' }}>{label}</p><p className="mt-3 font-code text-2xl font-semibold text-white">{value === undefined || value === null ? '\u2014' : label === 'Permiso %' ? `${Number(value).toFixed(1)}%` : format.format(Number(value))}</p></Card>)}</div>
+    <p className="text-xs" style={{ color: 'var(--text-3)' }}>Estos indicadores se recalculan en el servidor y llegan por WebSocket. Las altas, cambios y bajas hechas desde Postman se reflejan aqu\u00ed en vivo.</p>
+  </div>
+}
+
 function Dashboard({ token, onLogout }: { token: string; onLogout: () => void }) {
   const [data, setData] = useState<DashboardPayload | null>(null)
   const [error, setError] = useState('')
@@ -579,8 +418,7 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
   const [charts, setCharts] = useState<ChartPayload | null>(null)
   const [chartError, setChartError] = useState('')
   const [chartReload, setChartReload] = useState(0)
-  const [exploreSentiment, setExploreSentiment] = useState('')
-  const [activeSection, setActiveSection] = useState<'resumen' | 'graficas' | 'tiempo-real' | 'interacciones' | 'explorar' | 'retencion'>('resumen')
+  const [activeSection, setActiveSection] = useState<'resumen' | 'participacion' | 'retencion' | 'moderacion' | 'eventos' | 'explorador' | 'tiempo-real' | 'calidad'>('resumen')
   const retries = useRef(0)
   const countUpPlayed = useRef<Record<string, { current: boolean }>>({})
   const reducedMotion = useReducedMotion()
@@ -678,13 +516,23 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
 
   const format = useMemo(() => new Intl.NumberFormat('es-MX'), [])
   const kpis = data?.kpis
-  const sections = [
-    { id: 'resumen' as const, label: 'Resumen', icon: Home },
-    { id: 'graficas' as const, label: 'Gráficas', icon: BarChart3 },
-    { id: 'interacciones' as const, label: 'Interacciones', icon: MessageSquareText },
-    { id: 'explorar' as const, label: 'Explorar', icon: SlidersHorizontal },
-    { id: 'retencion' as const, label: 'Retención', icon: ShieldAlert },
+  const navGroups: { label: string; items: { id: typeof activeSection; label: string; icon: typeof Home }[] }[] = [
+    { label: 'General', items: [
+      { id: 'resumen' as const, label: 'Resumen', icon: Home },
+    ] },
+    { label: 'Comunidad', items: [
+      { id: 'participacion' as const, label: 'Participación', icon: BarChart3 },
+      { id: 'retencion' as const, label: 'Retención', icon: ShieldAlert },
+      { id: 'moderacion' as const, label: 'Moderación', icon: AlertTriangle },
+      { id: 'eventos' as const, label: 'Eventos', icon: CalendarDays },
+      { id: 'explorador' as const, label: 'Explorador', icon: SlidersHorizontal },
+    ] },
+    { label: 'Sistema', items: [
+      { id: 'tiempo-real' as const, label: 'Tiempo real', icon: Radio },
+      { id: 'calidad' as const, label: 'Calidad de datos', icon: Database },
+    ] },
   ]
+  const sections = navGroups.flatMap(group => group.items)
   const activity = useMemo(() => computeActivity(data?.dates ?? []), [data?.dates])
   const climate = useMemo(() => computeClimate(data?.sentiment ?? []), [data?.sentiment])
   const retention = useMemo(() => computeRetention(data?.statuses ?? []), [data?.statuses])
@@ -699,29 +547,31 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
   return <>
     <a href="#dashboard-main" className="skip-link">Saltar al contenido principal</a>
     <main id="dashboard-main" tabIndex={-1} className="dashboard-shell min-h-screen">
-    <header className="dashboard-header sticky top-0 z-10 border-b border-slate-800/90 bg-[#080d18]/90 backdrop-blur-xl">
-      <div className="dashboard-header-inner mx-auto flex max-w-[1440px] items-center justify-between px-4 py-4 sm:px-7 lg:px-10">
-        <div className="flex items-center gap-3"><div className="grid h-9 w-9 place-items-center rounded-lg bg-blue-700 text-white"><Activity size={19} /></div><div><h1 className="text-sm font-bold tracking-[0.12em] text-white">COMMUNITY 360</h1><p className="mt-0.5 hidden text-xs text-slate-500 sm:block">Panel de comunidad</p></div></div>
-        <div className="flex items-center gap-3"><Badge tone={connected ? 'blue' : 'slate'}>{connected ? <><Wifi size={13} className="mr-1.5" />En vivo</> : <><WifiOff size={13} className="mr-1.5" />Reconectando</>}</Badge>{lastUpdate && <span className="hidden text-xs text-slate-500 lg:inline">Act. {lastUpdate.toLocaleTimeString('es-MX')}</span>}<Button variant="ghost" ariaLabel="Cerrar sesión" onClick={onLogout}><LogOut size={15} /><span className="hidden sm:inline">Cerrar sesión</span></Button></div>
+    <header className="dashboard-header sticky top-0 z-10 border-b">
+      <div className="dashboard-header-inner mx-auto flex max-w-[1760px] items-center justify-between gap-3 px-4 sm:px-7 lg:px-9">
+        <div className="flex items-center gap-2.5"><div className="brand-mark grid h-8 w-8 place-items-center rounded-xl"><Activity size={17} /></div><p className="text-sm font-semibold tracking-wide text-white">Community <span style={{ color: 'var(--accent)' }}>360</span></p></div>
+        <div className="flex items-center gap-3"><Badge tone={connected ? 'blue' : 'slate'}>{connected ? <><Wifi size={13} className="mr-1.5" />En vivo</> : <><WifiOff size={13} className="mr-1.5" />Reconectando</>}</Badge>{lastUpdate && <span className="hidden text-xs lg:inline" style={{ color: 'var(--text-3)' }}>Act. {lastUpdate.toLocaleTimeString('es-MX')}</span>}<Button variant="ghost" ariaLabel="Cerrar sesión" onClick={onLogout}><LogOut size={15} /><span className="hidden sm:inline">Cerrar sesión</span></Button></div>
       </div>
     </header>
     <div className="dashboard-layout">
     <aside className="dashboard-sidebar" aria-label="Navegación principal">
-      <p className="sidebar-label">Panel</p>
       <nav className="section-nav">
-        {sections.map(({ id, label, icon: Icon }) => <button key={id} type="button" onClick={() => { if (id === 'graficas') setChartRequested(true); if (id === 'explorar') setExploreSentiment(''); setActiveSection(id) }} aria-current={activeSection === id ? 'page' : undefined} className={`section-nav-item ${activeSection === id ? 'section-nav-active' : ''}`}><Icon size={18} strokeWidth={1.8} /><span>{label}</span></button>)}
+        {navGroups.map(group => <div key={group.label} className="sidebar-group">
+          <p className="sidebar-label">{group.label}</p>
+          {group.items.map(({ id, label, icon: Icon }) => <button key={id} type="button" onClick={() => { if (id === 'participacion') setChartRequested(true); setActiveSection(id) }} aria-current={activeSection === id ? 'page' : undefined} className={`section-nav-item ${activeSection === id ? 'section-nav-active' : ''}`}><Icon className="nav-icon" size={18} strokeWidth={1.8} /><span>{label}</span></button>)}
+        </div>)}
       </nav>
       <div className="sidebar-status"><span className={`live-indicator h-2 w-2 rounded-full ${connected ? 'bg-emerald-400' : 'bg-slate-600'}`} /><span>{connected ? 'Conexión activa' : 'Reconectando'}</span></div>
     </aside>
     <div className="dashboard-content px-4 py-7 sm:px-7 sm:py-9 lg:px-10">
       <section key={activeSection} className="section-panel" aria-label={sections.find(section => section.id === activeSection)?.label}>
-      {activeSection === 'resumen' && <div className="dashboard-intro mb-7 flex flex-wrap items-end justify-between gap-4"><div><p className="section-eyebrow text-sm text-blue-300">COMMUNITY 360 <span aria-hidden="true">/</span> RESUMEN</p><h2 className="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-3xl">La actividad de tu comunidad</h2><p className="mt-2 text-sm text-slate-400">Prioriza la revisión de usuarios y temas. Cada señal indica el alcance de sus datos.</p></div><Button variant="ghost" onClick={() => setReload(value => value + 1)}>Actualizar datos</Button></div>}
+      {activeSection === 'resumen' && <div className="dashboard-intro mb-7 flex flex-wrap items-end justify-between gap-4"><div><p className="section-eyebrow text-sm text-emerald-300">COMMUNITY 360 <span aria-hidden="true">/</span> RESUMEN</p><h2 className="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-3xl">La actividad de tu comunidad</h2><p className="mt-2 text-sm text-slate-400">Prioriza la revisión de usuarios y temas. Cada señal indica el alcance de sus datos.</p></div><Button variant="ghost" onClick={() => setReload(value => value + 1)}>Actualizar datos</Button></div>}
       {(waking || (!data && !error)) && <p role="status" className="mb-5 text-sm text-slate-400">{waking ? 'Reconectando con el servidor…' : 'Cargando indicadores…'}</p>}
       {error && <div role="alert" className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-500/30 bg-red-950/30 px-4 py-3 text-sm text-red-200"><span>{error}</span><button onClick={() => setReload(value => value + 1)} className="cursor-pointer font-semibold text-white underline underline-offset-4">Reintentar</button></div>}
       {activeSection === 'resumen' && <>
       <div className="signal-grid grid grid-cols-1 gap-4 lg:grid-cols-3">
         <Card style={{ '--stagger-index': 0 } as CSSProperties} className="reveal-card p-5">
-          <div className="flex items-start justify-between"><div><p className="text-sm font-medium text-slate-200">Actividad</p><p className="mt-0.5 text-xs text-slate-500">30 días hasta el último registro</p></div><span className="grid h-9 w-9 place-items-center rounded-lg bg-blue-500/10 text-blue-300"><Activity size={18} /></span></div>
+          <div className="flex items-start justify-between"><div><p className="text-sm font-medium text-slate-200">Actividad</p><p className="mt-0.5 text-xs text-slate-500">30 días hasta el último registro</p></div><span className="grid h-9 w-9 place-items-center rounded-lg bg-emerald-500/10 text-emerald-300"><Activity size={18} /></span></div>
           <p className="mt-4 font-code text-3xl font-medium tracking-tight text-white">{data ? format.format(activity.current) : '—'}</p>
           <p className="mt-1 text-xs text-slate-500">interacciones en el periodo</p><p className="mt-2 text-xs text-slate-400">{activity.period ?? 'Sin fechas registradas'}</p><p className="mt-2 text-xs text-slate-400">{kpis?.participantes_30d === undefined ? 'Participantes del periodo no disponibles' : `${format.format(kpis.participantes_30d)} personas con al menos una interacción`}</p>
           <div className="mt-3 text-xs">{!data ? <span className="text-slate-400">{error ? 'Sin datos disponibles' : 'Cargando…'}</span> : activity.delta === null ? <span className="text-slate-500">Sin actividad anterior para calcular variación</span> : <span className={`inline-flex items-center gap-1 font-medium ${activity.delta >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{activity.delta >= 0 ? <TrendingUp size={14} /> : <TrendingDown size={14} />}{activity.delta >= 0 ? '+' : ''}{activity.delta.toFixed(1)}% vs. 30 días previos</span>}</div>
@@ -741,7 +591,7 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
           <p className="mt-1 text-xs text-slate-500">interacciones negativas entre las valoradas</p><p className="mt-2 text-xs text-slate-400">{climate.total > 0 ? `${format.format(climate.negativo)} de ${format.format(climate.total)} interacciones valoradas. Revisar el contenido antes de moderar.` : 'Sin interacciones valoradas para evaluar.'}</p><p className="mt-1 text-xs text-slate-400">Sin valoración: {data ? format.format(climate.sinValoracion) : '—'}</p>
           {data && climate.total > 0 && <div className="mt-3 flex h-2 overflow-hidden rounded-full bg-slate-800" role="img" aria-label={`Positivas ${climate.positivo}, neutrales ${climate.neutral}, negativas ${climate.negativo}`}><span className="bg-emerald-500" style={{ width: `${(climate.positivo / climate.total) * 100}%` }} /><span className="bg-slate-500" style={{ width: `${(climate.neutral / climate.total) * 100}%` }} /><span className="bg-rose-500" style={{ width: `${(climate.negativo / climate.total) * 100}%` }} /></div>}
           <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-500"><span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-emerald-500" />Positivas {data ? format.format(climate.positivo) : '—'}</span><span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-slate-500" />Neutrales {data ? format.format(climate.neutral) : '—'}</span><span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-rose-500" />Negativas {data ? format.format(climate.negativo) : '—'}</span></div>
-          <button type="button" onClick={() => { setExploreSentiment('negativo'); setActiveSection('explorar') }} className="signal-link mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-blue-300 hover:text-blue-200">Revisar temas negativos <ArrowRight size={14} /></button>
+          <button type="button" onClick={() => setActiveSection('moderacion')} className="signal-link mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-300 hover:text-emerald-200">Revisar temas negativos <ArrowRight size={14} /></button>
         </Card>
       </div>
       <div className="metric-grid mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3">
@@ -756,15 +606,18 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
         </>}
       </div>
       </>}
-      {activeSection === 'graficas' && <div className="chart-grid mt-7 grid gap-4 lg:grid-cols-2">
-        {activeSection === 'graficas' && chartError && <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-red-500/30 bg-red-950/30 px-4 py-3 text-sm text-red-200 lg:col-span-2"><span>{chartError}</span><button onClick={() => setChartReload(value => value + 1)} className="font-semibold text-white underline underline-offset-4">Reintentar gráficas</button></div>}
-        {activeSection === 'graficas' && (data && charts
+      {activeSection === 'participacion' && <div className="chart-grid mt-7 grid gap-4 lg:grid-cols-2">
+        {chartError && <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-red-500/30 bg-red-950/30 px-4 py-3 text-sm text-red-200 lg:col-span-2"><span>{chartError}</span><button onClick={() => setChartReload(value => value + 1)} className="font-semibold text-white underline underline-offset-4">Reintentar gráficas</button></div>}
+        {data && charts
           ? <Suspense fallback={chartSkeletons}><ChartsPanel data={{ ...data, ...charts }} reducedMotion={reducedMotion} /></Suspense>
-          : !error && !chartError && chartSkeletons)}
+          : !error && !chartError && chartSkeletons}
       </div>}
-      {activeSection === 'interacciones' && <InteractionsSection token={token} format={format} onChanged={() => setReload(value => value + 1)} />}
-      {activeSection === 'explorar' && <Suspense fallback={<div className="grid min-h-[320px] place-items-center text-sm text-slate-500">Cargando…</div>}><ExploreSection initialSentiment={exploreSentiment} token={token} reducedMotion={reducedMotion} /></Suspense>}
+      {activeSection === 'explorador' && <InteractionsSection token={token} format={format} />}
+      {activeSection === 'moderacion' && <Suspense fallback={<div className="grid min-h-[320px] place-items-center text-sm text-slate-500">Cargando…</div>}><ExploreSection initialSentiment="negativo" token={token} reducedMotion={reducedMotion} /></Suspense>}
       {activeSection === 'retencion' && <RetentionSection token={token} statuses={data?.statuses ?? null} format={format} />}
+      {activeSection === 'tiempo-real' && <RealtimePanel kpis={kpis} connected={connected} lastUpdate={lastUpdate} format={format} />}
+      {activeSection === 'eventos' && <SectionPlaceholder title="Eventos" note="Esta vista cruzará intereses declarados con asistencia previa. Requiere un endpoint de asistencia/eventos que aún no existe en la API; se construirá con datos reales, sin inventar nada." />}
+      {activeSection === 'calidad' && <SectionPlaceholder title="Calidad de datos" note="Mostrará registros recibidos, válidos, en cuarentena y consentimiento desde la bitácora del ETL (bitacora_carga / cuarentena_interacciones). Requiere un endpoint de lectura que se agregará al backend." />}
       <footer className="mt-8 flex items-center justify-between border-t border-slate-800/70 pt-4 text-xs text-slate-600"><span>COMMUNITY 360</span><span>Panel de gestión de comunidad</span></footer>
       </section>
     </div>
