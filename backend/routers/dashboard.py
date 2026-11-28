@@ -149,6 +149,69 @@ def usuarios_por_estatus():
     }
 
 
+@router.get("/eventos")
+def eventos():
+    """Vista de Eventos: interes principal, plataforma principal y asistencia a
+    eventos de los usuarios. Datos reales de la tabla usuarios y sus catalogos
+    (ya cargados por el ETL). Solo lectura: no toca el modelo ni los datos."""
+    por_interes = db.fetch_all(
+        """SELECT COALESCE(it.nombre, '(sin dato)') AS interes, count(*) AS total
+           FROM usuarios u
+           LEFT JOIN intereses it ON it.id = u.id_interes
+           GROUP BY COALESCE(it.nombre, '(sin dato)')
+           ORDER BY total DESC"""
+    )
+    por_plataforma = db.fetch_all(
+        """SELECT COALESCE(pl.nombre, '(sin dato)') AS plataforma, count(*) AS total
+           FROM usuarios u
+           LEFT JOIN plataformas pl ON pl.id = u.id_plataforma
+           GROUP BY COALESCE(pl.nombre, '(sin dato)')
+           ORDER BY total DESC"""
+    )
+    asistencia = db.fetch_one(
+        """SELECT
+             count(*) FILTER (WHERE COALESCE(eventos_asistidos, 0) = 0) AS ninguno,
+             count(*) FILTER (WHERE eventos_asistidos BETWEEN 1 AND 2)  AS pocos,
+             count(*) FILTER (WHERE eventos_asistidos BETWEEN 3 AND 5)  AS varios,
+             count(*) FILTER (WHERE eventos_asistidos >= 6)             AS muchos,
+             COALESCE(sum(eventos_asistidos), 0)                        AS total_asistencias,
+             round(COALESCE(avg(eventos_asistidos), 0)::numeric, 2)     AS promedio
+           FROM usuarios"""
+    )
+    return {
+        "por_interes": por_interes,
+        "por_plataforma": por_plataforma,
+        "asistencia": asistencia,
+    }
+
+
+@router.get("/calidad")
+def calidad():
+    """Calidad de la carga (ETL): cuantos registros se recibieron, aceptaron,
+    transformaron y rechazaron, y por que se rechazaron. Datos reales de
+    bitacora_carga y cuarentena_interacciones. Solo lectura."""
+    totales = db.fetch_one(
+        """SELECT
+             COALESCE(sum(registros_recibidos), 0)     AS recibidos,
+             COALESCE(sum(registros_aceptados), 0)     AS aceptados,
+             COALESCE(sum(registros_transformados), 0) AS transformados,
+             COALESCE(sum(registros_rechazados), 0)    AS rechazados
+           FROM bitacora_carga"""
+    )
+    rechazos = db.fetch_all(
+        """SELECT COALESCE(motivo, '(sin motivo)') AS motivo, count(*) AS total
+           FROM cuarentena_interacciones
+           GROUP BY COALESCE(motivo, '(sin motivo)')
+           ORDER BY total DESC"""
+    )
+    recibidos = totales["recibidos"] or 0
+    aceptados = totales["aceptados"] or 0
+    totales["porcentaje_aceptacion"] = (
+        round(100 * aceptados / recibidos, 1) if recibidos else 0
+    )
+    return {"totales": totales, "rechazos_por_motivo": rechazos}
+
+
 @router.get("/explorar")
 def explorar(
     agrupar_por: str,

@@ -37,6 +37,32 @@ export type UsuarioRow = {
 export type ExploreGroupBy = 'tema' | 'canal' | 'tipo' | 'idioma' | 'dispositivo' | 'sentimiento'
 export type ExploreRow = { categoria: string; total: number }
 
+// Vista "Eventos": atributos de los usuarios (interes, plataforma, asistencia).
+export type EventosPayload = {
+  por_interes: { interes: string; total: number }[]
+  por_plataforma: { plataforma: string; total: number }[]
+  asistencia: {
+    ninguno: number
+    pocos: number
+    varios: number
+    muchos: number
+    total_asistencias: number
+    promedio: number | null
+  }
+}
+
+// Vista "Calidad de datos": cobertura de la carga ETL.
+export type CalidadPayload = {
+  totales: {
+    recibidos: number
+    aceptados: number
+    transformados: number
+    rechazados: number
+    porcentaje_aceptacion: number
+  }
+  rechazos_por_motivo: { motivo: string; total: number }[]
+}
+
 export type Interaction = {
   id_interaccion: number
   id_usuario: string | number

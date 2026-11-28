@@ -62,6 +62,9 @@ function formatUltimaActividad(value: string | null) {
 // Resumen no incluyan recharts en el bundle inicial.
 const ChartsPanel = lazy(() => import('./sections/ChartsPanel'))
 const ExploreSection = lazy(() => import('./sections/ExploreSection'))
+const ResumenTrend = lazy(() => import('./sections/ResumenTrend'))
+const EventsSection = lazy(() => import('./sections/EventsSection'))
+const QualitySection = lazy(() => import('./sections/QualitySection'))
 
 const TOKEN_KEY = 'community360_access_token'
 
@@ -399,14 +402,6 @@ function RetentionSection({ token, statuses, format }: { token: string; statuses
   </div>
 }
 
-function SectionPlaceholder({ title, note }: { title: string; note: string }) {
-  return <Card className="reveal-card p-8 text-center">
-    <h2 className="text-lg font-semibold text-white">{title}</h2>
-    <p className="mx-auto mt-3 max-w-xl text-sm leading-6" style={{ color: 'var(--text-2)' }}>{note}</p>
-    <p className="mt-4 inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs" style={{ borderColor: 'var(--border)', color: 'var(--text-3)' }}>Próximamente · solo datos reales</p>
-  </Card>
-}
-
 function Dashboard({ token, onLogout }: { token: string; onLogout: () => void }) {
   const [data, setData] = useState<DashboardPayload | null>(null)
   const [error, setError] = useState('')
@@ -604,6 +599,7 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
           <Metric played={metricRef("Consentimiento")} title="Permiso de datos" value={kpis?.porcentaje_consentimiento ?? null} detail={kpis ? `${format.format(kpis.usuarios_con_consentimiento)} de ${format.format(kpis.total_usuarios)} autorizaron su ubicación` : 'Usuarios que autorizaron su ubicación'} icon={<LockKeyhole size={18} />} accent="amber" order={6} reducedMotion={reducedMotion} />
         </>}
       </div>
+      {data && <Suspense fallback={<ChartSkeleton title="Interacciones por día" hint="Actividad diaria en el historial registrado" order={3} reducedMotion={reducedMotion} />}><ResumenTrend dates={data.dates} reducedMotion={reducedMotion} /></Suspense>}
       </>}
       {activeSection === 'participacion' && <div className="chart-grid mt-7 grid gap-4 lg:grid-cols-2">
         {chartError && <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-red-500/30 bg-red-950/30 px-4 py-3 text-sm text-red-200 lg:col-span-2"><span>{chartError}</span><button onClick={() => setChartReload(value => value + 1)} className="font-semibold text-white underline underline-offset-4">Reintentar gráficas</button></div>}
@@ -614,8 +610,8 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
       {activeSection === 'explorador' && <InteractionsSection token={token} format={format} />}
       {activeSection === 'moderacion' && <Suspense fallback={<div className="grid min-h-[320px] place-items-center text-sm text-slate-500">Cargando…</div>}><ExploreSection initialSentiment="negativo" token={token} reducedMotion={reducedMotion} /></Suspense>}
       {activeSection === 'retencion' && <RetentionSection token={token} statuses={data?.statuses ?? null} format={format} />}
-      {activeSection === 'eventos' && <SectionPlaceholder title="Eventos" note="Esta vista cruzará intereses declarados con asistencia previa. Requiere un endpoint de asistencia/eventos que aún no existe en la API; se construirá con datos reales, sin inventar nada." />}
-      {activeSection === 'calidad' && <SectionPlaceholder title="Calidad de datos" note="Mostrará registros recibidos, válidos, en cuarentena y consentimiento desde la bitácora del ETL (bitacora_carga / cuarentena_interacciones). Requiere un endpoint de lectura que se agregará al backend." />}
+      {activeSection === 'eventos' && <Suspense fallback={<div className="grid min-h-[320px] place-items-center text-sm text-slate-500">Cargando…</div>}><EventsSection token={token} reducedMotion={reducedMotion} /></Suspense>}
+      {activeSection === 'calidad' && <Suspense fallback={<div className="grid min-h-[320px] place-items-center text-sm text-slate-500">Cargando…</div>}><QualitySection token={token} reducedMotion={reducedMotion} /></Suspense>}
       <footer className="mt-8 flex items-center justify-between border-t border-slate-800/70 pt-4 text-xs text-slate-600"><span>COMMUNITY 360</span><span>Panel de gestión de comunidad</span></footer>
       </section>
     </div>
