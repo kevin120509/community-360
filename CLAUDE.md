@@ -1,5 +1,8 @@
 # Contexto de Claude — Community 360
 
+- Estado 2026-11-28 (V2, P-12): el rediseño V2 está en producción. Kevin pidió corregir el tablero contra `Community360_Plan_Funcional_y_Tecnico_V2.pdf`: (1) quitar "Tiempo real" — HECHO, commit local `306cfbb` (solo interfaz, build PASS, sin desplegar); (2) Eventos con datos reales sin duplicar; (3) Calidad de datos entendible; (4) al Resumen le falta la gráfica de línea diaria. Verificado leyendo esquema+backend: los datos de Eventos y Calidad YA existen en la BD (columnas de `usuarios` y tablas `bitacora_carga`/`cuarentena_interacciones`), así que NO hay que modificar la base de datos; solo faltan 2 endpoints de solo lectura (`/dashboard/eventos`, `/dashboard/calidad`) y su frontend, más la gráfica del Resumen que reutiliza `/dashboard/interacciones-por-fecha`. TODO documentado en `HANDOFF_CODEX_V2.md` (SQL exacto, archivos, verificación). Pendiente: decidir quién construye (Codex recomendado) y, al terminar, el OK de Kevin para desplegar.
+- Estado posterior 2026-11-28, P-11: corregida conexión local de login usando proxy /api en DEV y timeout de 15 s. Build y cinco casos de navegador PASS con API simulada; health real 200. Sin push/despliegue. Ver P-11 en REVISION_ADMIN_METRICAS_2026-11-27.md. Preservados cambios previos del rediseño verde y tratamiento de TypeError.
+
 ## Instrucción prioritaria para continuidad (2026-11-26)
 
 ### Estado vigente y continuación (2026-11-27, Codex)
