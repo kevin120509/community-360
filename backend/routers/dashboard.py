@@ -22,6 +22,9 @@ def kpis():
         """SELECT
              (SELECT count(*) FROM usuarios)                              AS total_usuarios,
              (SELECT count(*) FROM interacciones)                         AS total_interacciones,
+             (SELECT count(DISTINCT id_usuario) FROM interacciones
+              WHERE fecha_hora >= (SELECT max(fecha_hora)::date - 29 FROM interacciones)
+                AND fecha_hora < (SELECT max(fecha_hora)::date + 1 FROM interacciones)) AS participantes_30d,
              (SELECT count(*) FROM dispositivos)                          AS total_dispositivos,
              (SELECT count(*) FROM usuarios WHERE consentimiento_datos)   AS usuarios_con_consentimiento,
              (SELECT round(avg(sentimiento)::numeric, 3) FROM interacciones) AS sentimiento_promedio"""
@@ -83,15 +86,16 @@ def sentimiento_distribucion():
         """SELECT
              count(*) FILTER (WHERE sentimiento > 0.15) AS positivo,
              count(*) FILTER (
-                 WHERE sentimiento IS NULL OR sentimiento BETWEEN -0.15 AND 0.15
+                 WHERE sentimiento BETWEEN -0.15 AND 0.15
              ) AS neutral,
-             count(*) FILTER (WHERE sentimiento < -0.15) AS negativo
+             count(*) FILTER (WHERE sentimiento < -0.15) AS negativo,
+             count(*) FILTER (WHERE sentimiento IS NULL) AS sin_valoracion
            FROM interacciones"""
     )
     return {
         "datos": [
             {"categoria": categoria, "total": conteos[categoria] or 0}
-            for categoria in ("positivo", "neutral", "negativo")
+            for categoria in ("positivo", "neutral", "negativo", "sin_valoracion")
         ]
     }
 

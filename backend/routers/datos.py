@@ -22,6 +22,7 @@ router = APIRouter(
 
 # Bucket de sentimiento sobre la columna numerica i.sentimiento
 _SENTIMIENTO_SQL = """CASE
+    WHEN i.sentimiento IS NULL THEN 'sin_valoracion'
     WHEN i.sentimiento > 0.15 THEN 'positivo'
     WHEN i.sentimiento < -0.15 THEN 'negativo'
     ELSE 'neutral'
@@ -151,10 +152,10 @@ def _armar_filtros_interacciones(
         condiciones.append("d.nombre = %s")
         params.append(dispositivo)
     if sentimiento is not None:
-        if sentimiento not in ("positivo", "neutral", "negativo"):
+        if sentimiento not in ("positivo", "neutral", "negativo", "sin_valoracion"):
             raise HTTPException(
                 status_code=400,
-                detail="sentimiento debe ser positivo, neutral o negativo",
+                detail="sentimiento debe ser positivo, neutral, negativo o sin_valoracion",
             )
         condiciones.append("(" + _SENTIMIENTO_SQL + ") = %s")
         params.append(sentimiento)
