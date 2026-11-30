@@ -19,6 +19,12 @@ En Vercel, antes de este cambio, el Resumen mostró sus cifras a los ~2.6–2.8 
 
 Los tiempos locales y públicos tienen rutas de red distintas. No afirmar una cifra de mejora en producción hasta medirla después del despliegue. Un arranque en frío de Render todavía puede requerir espera; esta corrección evita conexiones nuevas por cada sentencia cuando el proceso está activo.
 
-## Publicación
+## Publicación y comprobación pública
 
-**Pendiente.** La autorización de Kevin para Vercel en su petición actual no publica por sí sola `backend/db.py` en Render. `AGENTS.md` exige OK específico para cada push y despliegue. Se solicitó autorización para GitHub y Render. Al publicar, comprobar `/health`, los permisos de escritura con ID inexistente, Resumen y las cinco secciones en el dominio Vercel; no escribir registros reales.
+Kevin autorizó publicar esta corrección. El commit `7ca8a15` se envió a GitHub `main` y Render confirmó **Deploy succeeded / Live** para ese mismo commit. `/health` respondió 200. Vercel respondió 200 en `https://frontend-two-ecru-18.vercel.app/` y conservó el frontend con precarga; el cambio de rendimiento está en la API que usa esa página.
+
+En Chrome automatizado contra Vercel, el Resumen mostró datos a los 2247 ms (1440 px) y 1881 ms (375 px) en una corrida; otra corrida dio 1721 y 1584 ms. Antes del cambio se había medido ~2600–2800 ms. Son observaciones de pocas corridas, no una garantía de tiempo fijo. La API `/dashboard/v2/resumen` tardó ~1172–1174 ms en la primera corrida pública, frente a ~1800–2000 ms antes. Las otras respuestas de precarga tardaron hasta ~2.9 s al ejecutarse en paralelo; navegar tras precarga no hizo nuevas peticiones y cada sección abrió en ~0.1–0.4 s en la prueba.
+
+Regresión pública 1440/375: Resumen, Participación, Retención, Conversaciones y Eventos PASS, sin errores JavaScript ni desbordamiento horizontal. Prueba adicional de cinco secciones, filtros y navegación temprana a Eventos PASS. Los scripts de QA bloquearon POST/PUT/PATCH/DELETE, por lo que no modificaron datos de producción.
+
+**Límite vigente:** Render usa una instancia gratuita que se suspende por inactividad; el primer acceso tras ese periodo puede tardar mucho más. La reutilización de conexiones acelera consultas cuando el proceso está activo, pero no elimina el arranque en frío de la instancia.
