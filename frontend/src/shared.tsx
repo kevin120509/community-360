@@ -21,18 +21,17 @@ export type ChartPayload = {
 
 type ButtonProps = { children: ReactNode; onClick?: () => void; type?: 'button' | 'submit'; variant?: 'primary' | 'ghost'; disabled?: boolean; ariaLabel?: string }
 export function Button({ children, onClick, type = 'button', variant = 'primary', disabled, ariaLabel }: ButtonProps) {
-  return <button type={type} onClick={onClick} disabled={disabled} aria-label={ariaLabel} className={`ui-button inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-300 disabled:cursor-not-allowed disabled:opacity-50 ${variant === 'primary' ? 'bg-emerald-600 text-white hover:bg-emerald-500' : 'border border-slate-700 bg-slate-900/70 text-slate-200 hover:border-slate-500 hover:bg-slate-800'}`}>
+  return <button type={type} onClick={onClick} disabled={disabled} aria-label={ariaLabel} className={`ui-button ui-button-${variant} inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50`}>
     {children}
   </button>
 }
 
 export function Card({ children, className = '', style }: { children: ReactNode; className?: string; style?: CSSProperties }) {
-  return <section style={style} className={`dashboard-card rounded-2xl border border-slate-800/80 bg-[#141E19] ${className}`}>{children}</section>
+  return <section style={style} className={`dashboard-card ${className}`}>{children}</section>
 }
 
 export function Badge({ children, tone = 'blue' }: { children: ReactNode; tone?: 'blue' | 'amber' | 'slate' }) {
-  const tones = { blue: 'border-emerald-500/25 bg-emerald-500/10 text-emerald-300', amber: 'border-amber-500/25 bg-amber-500/10 text-amber-300', slate: 'border-slate-700 bg-slate-800/70 text-slate-400' }
-  return <span className={`inline-flex items-center rounded-md border px-2 py-1 text-xs font-medium ${tones[tone]}`}>{children}</span>
+  return <span className={`ui-badge ui-badge-${tone} inline-flex items-center rounded-md border px-2 py-1 text-xs font-medium`}>{children}</span>
 }
 
 export function QuickQuestionRow({ label, items }: { label: string; items: { text: string; active: boolean; onClick: () => void }[] }) {

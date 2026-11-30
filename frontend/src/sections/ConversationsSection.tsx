@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts'
-import { apiFetch, type Interaction } from '../lib/api'
+import { apiFetch, getPrefetchedData, type Interaction } from '../lib/api'
 import { formatTopic } from '../lib/labels'
 import { Button, Card } from '../shared'
 
@@ -12,8 +12,9 @@ type Aggregate = {
   total: number
 }
 const names: Record<string, string> = { positivo: 'Positivo', neutral: 'Neutral', negativo: 'Negativo', sin_valoracion: 'Sin valoración' }
-const colors: Record<string, string> = { positivo: '#6DDBA5', neutral: '#75867D', negativo: '#E78080', sin_valoracion: '#A78BFA' }
+const colors: Record<string, string> = { positivo: 'var(--accent)', neutral: 'var(--text-3)', negativo: 'var(--negative)', sin_valoracion: 'var(--secondary)' }
 const inputClass = 'interaction-filter-control'
+const DEFAULT_PATH = '/dashboard/v2/conversaciones?'
 const safeCsv = (value: unknown) => {
   const raw = String(value ?? '')
   const safe = /^[\s\u0000-\u001f]*[=+@\-]/.test(raw) ? `'${raw}` : raw
@@ -30,22 +31,22 @@ export default function ConversationsSection({ token, reducedMotion, initialNega
   const [sentiment, setSentiment] = useState(initialNegative ? 'negativo' : '')
   const [offset, setOffset] = useState(0)
   const [limit, setLimit] = useState(25)
-  const [data, setData] = useState<Aggregate | null>(null)
+  const [data, setData] = useState<Aggregate | null>(() => getPrefetchedData<Aggregate>(DEFAULT_PATH, token))
   const [records, setRecords] = useState<Interaction[]>([])
   const [selectedRecord, setSelectedRecord] = useState<string | null>(null)
   const [detail, setDetail] = useState<(Interaction & { texto: string | null }) | null>(null)
   const [detailError, setDetailError] = useState('')
   const [total, setTotal] = useState(0)
-  const [channels, setChannels] = useState<string[]>([])
-  const [topics, setTopics] = useState<string[]>([])
+  const [channels, setChannels] = useState<string[]>(() => getPrefetchedData<{ datos: { categoria: string }[] }>('/dashboard/explorar?agrupar_por=canal', token)?.datos.map(x => x.categoria) ?? [])
+  const [topics, setTopics] = useState<string[]>(() => getPrefetchedData<Aggregate>(DEFAULT_PATH, token)?.temas.map(x => x.tema) ?? [])
   const [error, setError] = useState('')
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(() => !getPrefetchedData(DEFAULT_PATH, token))
   const [retry, setRetry] = useState(0)
   useEffect(() => {
     let active = true
     Promise.all([
       apiFetch<{ datos: { categoria: string }[] }>('/dashboard/explorar?agrupar_por=canal', token),
-      apiFetch<Aggregate>('/dashboard/v2/conversaciones', token),
+      apiFetch<Aggregate>(DEFAULT_PATH, token),
     ]).then(([c, t]) => { if (active) { setChannels(c.datos.map(x => x.categoria)); setTopics(t.temas.map(x => x.tema)) } }).catch(() => {})
     return () => { active = false }
   }, [token])
@@ -58,7 +59,7 @@ export default function ConversationsSection({ token, reducedMotion, initialNega
     if (channel) filters.set('canal', channel)
     if (topic) filters.set('tema', topic)
     if (sentiment) filters.set('sentimiento', sentiment)
-    setLoading(true)
+    setLoading(!getPrefetchedData(`/dashboard/v2/conversaciones?${filters}`, token))
     setError('')
     apiFetch<Aggregate>(`/dashboard/v2/conversaciones?${filters}`, token, { signal: controller.signal })
       .then(result => { if (!controller.signal.aborted) setData(result) })
@@ -109,7 +110,7 @@ export default function ConversationsSection({ token, reducedMotion, initialNega
     {data && !loading && !error && <Card className="p-5"><p className="text-sm text-slate-400">Interacciones negativas en la selección</p><p className="mt-2 text-3xl text-white">{negative.toLocaleString('es-MX')}</p><p className="mt-1 text-xs text-slate-400">{valued ? `${(100 * negative / valued).toFixed(1)}% de ${valued} valoradas` : 'Sin interacciones valoradas para calcular porcentaje'}</p></Card>}
     <div role="tablist" aria-label="Vistas de conversaciones" className="flex flex-wrap gap-2">{(['temas', 'sentimiento', 'registros', 'explorar'] as const).map(x => <button key={x} role="tab" aria-selected={tab === x} className={`quick-question-chip ${tab === x ? 'is-active' : ''}`} onClick={() => setTab(x)}>{x[0].toUpperCase() + x.slice(1)}</button>)}</div>
     {tab === 'temas' && <Card className="p-5"><div className="mb-5 flex flex-wrap items-center justify-between gap-3"><h3 className="text-sm font-semibold text-white">Temas de conversación</h3><div className="flex gap-2"><button className={`quick-question-chip ${mode === 'todos' ? 'is-active' : ''}`} onClick={() => setMode('todos')}>Todos</button><button className={`quick-question-chip ${mode === 'negativos' ? 'is-active' : ''}`} onClick={() => setMode('negativos')}>Negativos</button></div></div>{sorted.length ? <div className="space-y-3">{sorted.map(row => <div key={row.tema}><div className="mb-1 flex justify-between gap-3 text-sm text-slate-200"><span>{formatTopic(row.tema)}</span><span>{mode === 'negativos' ? row.negativas : row.total}</span></div><div className="h-2 rounded-full bg-slate-800"><div className="h-2 rounded-full bg-emerald-500" style={{ width: `${100 * (mode === 'negativos' ? row.negativas : row.total) / max}%` }} /></div></div>)}</div> : <p className="text-sm text-slate-400">Sin resultados.</p>}</Card>}
-    {tab === 'sentimiento' && <Card className="p-5"><h3 className="mb-4 text-sm font-semibold text-white">Distribución de sentimiento</h3>{data?.sentimientos.some(x => x.total > 0) ? <><div className="h-64"><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={data.sentimientos} dataKey="total" nameKey="categoria" innerRadius={60} outerRadius={105} isAnimationActive={!reducedMotion}>{data.sentimientos.map(x => <Cell key={x.categoria} fill={colors[x.categoria] ?? '#75867D'} />)}</Pie><Tooltip formatter={(value, name) => [value, names[String(name)] ?? name]} /></PieChart></ResponsiveContainer></div><div className="flex flex-wrap justify-center gap-4 text-sm text-slate-300">{data.sentimientos.map(x => <span key={x.categoria}>{names[x.categoria] ?? x.categoria}: {x.total}</span>)}</div></> : <p className="text-sm text-slate-400">Sin datos valorados en el periodo.</p>}</Card>}
+    {tab === 'sentimiento' && <Card className="p-5"><h3 className="mb-4 text-sm font-semibold text-white">Distribución de sentimiento</h3>{data?.sentimientos.some(x => x.total > 0) ? <><div className="h-64"><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={data.sentimientos} dataKey="total" nameKey="categoria" innerRadius={60} outerRadius={105} isAnimationActive={!reducedMotion}>{data.sentimientos.map(x => <Cell key={x.categoria} fill={colors[x.categoria] ?? 'var(--text-3)'} />)}</Pie><Tooltip formatter={(value, name) => [value, names[String(name)] ?? name]} /></PieChart></ResponsiveContainer></div><div className="flex flex-wrap justify-center gap-4 text-sm text-slate-300">{data.sentimientos.map(x => <span key={x.categoria}>{names[x.categoria] ?? x.categoria}: {x.total}</span>)}</div></> : <p className="text-sm text-slate-400">Sin datos valorados en el periodo.</p>}</Card>}
     {tab === 'registros' && <Card className="overflow-hidden"><div className="flex flex-wrap justify-between gap-3 p-5"><div><h3 className="text-sm font-semibold text-white">Registros</h3><p className="text-xs text-slate-400">{total} resultados; CSV de la página visible. Selecciona una fila para leer el detalle.</p></div><div className="flex gap-2"><select aria-label="Filas por página" className={inputClass} value={limit} onChange={e => { setLimit(Number(e.target.value)); setOffset(0) }}><option value={25}>25</option><option value={50}>50</option></select><Button disabled={!records.length} onClick={exportCsv}>Exportar CSV</Button></div></div><div className="overflow-x-auto"><table className="w-full min-w-[880px] text-left text-sm"><thead><tr className="border-y border-slate-800 text-slate-400">{['Fecha UTC', 'Usuario', 'Canal', 'Tema', 'Sentimiento', 'Reacciones'].map(x => <th key={x} className="px-4 py-3">{x}</th>)}</tr></thead><tbody>{records.map(row => <tr key={row.id_interaccion} tabIndex={0} role="button" aria-label={`Ver detalle de la interacción ${row.id_interaccion}`} onClick={() => setSelectedRecord(row.id_interaccion)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setSelectedRecord(row.id_interaccion) } }} className="interaction-row border-b border-slate-800/60 text-slate-300"><td className="px-4 py-3">{row.fecha_hora ? new Date(row.fecha_hora).toLocaleString('es-MX', { timeZone: 'UTC' }) : '—'}</td><td className="px-4 py-3">{row.alias_usuario || row.id_usuario}</td><td className="px-4 py-3">{row.canal || '—'}</td><td className="px-4 py-3">{formatTopic(row.tema || '(sin dato)')}</td><td className="px-4 py-3">{row.sentimiento === null ? 'Sin valoración' : row.sentimiento.toFixed(3)}</td><td className="px-4 py-3">{row.reacciones_recibidas ?? 0}</td></tr>)}</tbody></table>{!records.length && <p className="p-5 text-sm text-slate-400">Sin resultados.</p>}</div><div className="flex items-center justify-between p-4 text-xs text-slate-300"><span>Página {Math.floor(offset / limit) + 1} de {Math.max(1, Math.ceil(total / limit))}</span><div className="flex gap-2"><Button variant="ghost" disabled={offset === 0} onClick={() => setOffset(x => Math.max(0, x - limit))}>Anterior</Button><Button variant="ghost" disabled={offset + limit >= total} onClick={() => setOffset(x => x + limit)}>Siguiente</Button></div></div></Card>}
     {selectedRecord && <div className="interaction-modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) setSelectedRecord(null) }}><section role="dialog" aria-modal="true" aria-labelledby="record-detail-title" className="interaction-detail-panel"><div className="interaction-detail-heading"><h3 id="record-detail-title" className="text-lg font-semibold text-white">Detalle de interacción</h3><button className="interaction-close" onClick={() => setSelectedRecord(null)}>Cerrar</button></div>{detailError && <p role="alert" className="p-5 text-red-300">{detailError}</p>}{!detail && !detailError && <p role="status" className="p-5 text-slate-400">Cargando detalle…</p>}{detail && <div className="space-y-3 p-5 text-sm text-slate-300"><p><strong>ID:</strong> {detail.id_interaccion}</p><p><strong>Usuario:</strong> {detail.alias_usuario || detail.id_usuario}</p><p><strong>Fecha:</strong> {detail.fecha_hora ? new Date(detail.fecha_hora).toLocaleString('es-MX', { timeZone: 'UTC' }) : 'Sin fecha'} UTC</p><p><strong>Canal:</strong> {detail.canal || 'Sin dato'} · <strong>Tema:</strong> {formatTopic(detail.tema || '(sin dato)')}</p><p><strong>Texto:</strong> {detail.texto || 'No hay texto registrado.'}</p><p className="text-xs text-slate-500">No se muestran ubicaciones ni registros en cuarentena.</p></div>}</section></div>}
     {tab === 'explorar' && <Suspense fallback={<p>Cargando explorador…</p>}><ExploreSection token={token} reducedMotion={reducedMotion} /></Suspense>}

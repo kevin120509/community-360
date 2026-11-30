@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import { Activity, AlertTriangle, ArrowRight, ArrowUpRight, BarChart3, CalendarDays, Database, Home, LockKeyhole, LogOut, ShieldAlert } from 'lucide-react'
-import { API_URL, apiFetch, type EstatusRow, type Interaction, type UsuarioRow } from './lib/api'
+import { API_URL, apiFetch, clearPrefetchedData, getPrefetchedData, prefetchData, type EstatusRow, type Interaction, type UsuarioRow } from './lib/api'
 import { Badge, Button, Card, ChartSkeleton, type DashboardPayload } from './shared'
 
 // --- Cálculos de las 3 señales del Resumen (puros, se derivan de los datos ya cargados) ---
@@ -43,6 +43,7 @@ const EventsSection = lazy(() => import('./sections/EventsSection'))
 const QualitySection = lazy(() => import('./sections/QualitySection'))
 
 const TOKEN_KEY = 'community360_access_token'
+const INITIAL_RISK_PATH = '/datos/usuarios?estatus=en_riesgo&orden=fecha_ingreso&limit=25&offset=0'
 
 function Login({ onLogin }: { onLogin: (token: string) => void }) {
   const [usuario, setUsuario] = useState('')
@@ -88,29 +89,29 @@ function Login({ onLogin }: { onLogin: (token: string) => void }) {
     }
   }
 
-  return <main className="login-shell relative grid min-h-screen place-items-center overflow-hidden px-5 py-12">
-    <div className="pointer-events-none absolute -right-40 -top-44 h-[32rem] w-[32rem] rounded-full border border-emerald-900/30" />
-    <div className="pointer-events-none absolute -right-24 -top-28 h-[24rem] w-[24rem] rounded-full border border-emerald-900/25" />
-    <div className="pointer-events-none absolute bottom-0 left-0 h-72 w-72 bg-emerald-950/20 blur-3xl" />
-    <div className="relative w-full max-w-md">
-      <div className="mb-8 flex items-center gap-3">
-        <div className="brand-mark grid h-11 w-11 place-items-center rounded-2xl border border-emerald-400/30 bg-emerald-500/10 text-emerald-200"><Activity size={22} /></div>
-        <div><p className="font-code text-xs text-emerald-300">COMMUNITY</p><h1 className="text-xl font-semibold tracking-wide text-white">360</h1></div>
-      </div>
-      <Card className="login-card p-7 sm:p-9">
-        <div className="mb-8"><Badge tone="slate">Panel de gestión</Badge><h2 className="mt-5 text-2xl font-semibold text-white">Inicia sesión</h2><p className="mt-2 text-sm leading-6 text-slate-400">Accede a las métricas y actividad de tu comunidad.</p></div>
-        <form onSubmit={submit} className="space-y-5">
-          <label className="block text-sm font-medium text-slate-300">Usuario
-            <input autoComplete="username" required value={usuario} onChange={e => setUsuario(e.target.value)} className="mt-2 block w-full rounded-lg border border-slate-700 bg-[#141E19] px-3.5 py-3 text-white placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20" placeholder="Tu usuario" />
-          </label>
-          <label className="block text-sm font-medium text-slate-300">Contraseña
-            <input autoComplete="current-password" required type="password" value={password} onChange={e => setPassword(e.target.value)} className="mt-2 block w-full rounded-lg border border-slate-700 bg-[#141E19] px-3.5 py-3 text-white placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20" placeholder="Tu contraseña" />
-          </label>
-          {error && <p role="alert" className="rounded-lg border border-red-500/30 bg-red-950/30 px-3.5 py-3 text-sm text-red-300">{error}</p>}
-          <Button type="submit" disabled={loading}>{loading ? 'Conectando…' : 'Entrar'}<ArrowUpRight size={16} /></Button>
-        </form>
-        <div className="mt-7 flex items-center gap-2 border-t border-slate-800 pt-5 text-xs text-slate-500"><LockKeyhole size={14} /> Acceso seguro</div>
-      </Card>
+  return <main className="login-shell min-h-screen px-4 py-8 sm:px-6">
+    <div className="login-frame">
+      <section className="login-story" aria-label="Acerca de Community 360">
+        <div className="login-brand"><span className="login-brand-mark"><Activity size={19} /></span><span>Community <strong>360</strong></span></div>
+        <div className="login-story-body"><p className="login-story-label">Panel de la comunidad</p><h1>Entiende lo que ocurre en tu comunidad.</h1><p>Participación, conversaciones y calidad de los datos en una sola vista para tomar mejores decisiones.</p><div className="login-story-topics"><span>Participación</span><span>Conversaciones</span><span>Eventos</span></div></div>
+        <p className="login-story-foot">Indicadores basados en los registros disponibles.</p>
+      </section>
+      <section className="login-form-panel" aria-labelledby="login-title">
+        <div className="login-form-content">
+          <Badge tone="slate">Acceso de administración</Badge><h2 id="login-title" className="mt-5 text-2xl font-semibold">Inicia sesión</h2><p className="mt-2 text-sm leading-6 text-slate-400">Consulta la actividad y las métricas de tu comunidad.</p>
+          <form onSubmit={submit} className="mt-8 space-y-5">
+            <label className="block text-sm font-medium text-slate-300">Usuario
+              <input autoComplete="username" required value={usuario} onChange={e => setUsuario(e.target.value)} className="mt-2 block w-full rounded-lg px-3.5 py-3" placeholder="Tu usuario" />
+            </label>
+            <label className="block text-sm font-medium text-slate-300">Contraseña
+              <input autoComplete="current-password" required type="password" value={password} onChange={e => setPassword(e.target.value)} className="mt-2 block w-full rounded-lg px-3.5 py-3" placeholder="Tu contraseña" />
+            </label>
+            {error && <p role="alert" className="login-error rounded-lg px-3.5 py-3 text-sm">{error}</p>}
+            <Button type="submit" disabled={loading}>{loading ? 'Conectando…' : 'Entrar'}<ArrowUpRight size={16} /></Button>
+          </form>
+          <div className="login-secure mt-7 flex items-center gap-2 pt-5 text-xs"><LockKeyhole size={14} /> Acceso seguro</div>
+        </div>
+      </section>
     </div>
   </main>
 }
@@ -179,14 +180,14 @@ function UserProfileModal({ userId, token, onClose }: { userId: string; token: s
 }
 
 const RETENTION_TONES = {
-  emerald: 'border-emerald-500/25 bg-emerald-500/5 text-emerald-300',
-  amber: 'border-amber-500/30 bg-amber-500/10 text-amber-200',
-  rose: 'border-rose-500/25 bg-rose-500/5 text-rose-300',
+  emerald: 'retention-tone-active',
+  amber: 'retention-tone-risk',
+  rose: 'retention-tone-inactive',
 } as const
 
 function RetentionSection({ token, statuses, format }: { token: string; statuses: EstatusRow[] | null; format: Intl.NumberFormat }) {
-  const [rows, setRows] = useState<UsuarioRow[]>([])
-  const [loading, setLoading] = useState(true)
+  const [rows, setRows] = useState<UsuarioRow[]>(() => getPrefetchedData<{ total: number; datos: UsuarioRow[] }>(INITIAL_RISK_PATH, token)?.datos ?? [])
+  const [loading, setLoading] = useState(() => !getPrefetchedData(INITIAL_RISK_PATH, token))
   const [error, setError] = useState('')
   const [selectedUser, setSelectedUser] = useState<string | null>(null)
   const retention = useMemo(() => statuses && computeRetention(statuses), [statuses])
@@ -194,10 +195,10 @@ function RetentionSection({ token, statuses, format }: { token: string; statuses
   const [query, setQuery] = useState('')
   const [debouncedQuery, setDebouncedQuery] = useState('')
   const [interest, setInterest] = useState('')
-  const [interestOptions, setInterestOptions] = useState<string[]>([])
+  const [interestOptions, setInterestOptions] = useState<string[]>(() => getPrefetchedData<{ por_interes: { interes: string }[] }>('/dashboard/eventos', token)?.por_interes.map(row => row.interes).filter(value => value && value !== '(sin dato)') ?? [])
   const [offset, setOffset] = useState(0)
   const [limit, setLimit] = useState(25)
-  const [total, setTotal] = useState(0)
+  const [total, setTotal] = useState(() => getPrefetchedData<{ total: number; datos: UsuarioRow[] }>(INITIAL_RISK_PATH, token)?.total ?? 0)
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedQuery(query.trim()), 350)
@@ -213,12 +214,13 @@ function RetentionSection({ token, statuses, format }: { token: string; statuses
 
   useEffect(() => {
     let active = true
-    setLoading(true)
-    setError('')
     const params = new URLSearchParams({ estatus: grupo, orden: 'fecha_ingreso', limit: String(limit), offset: String(offset) })
     if (debouncedQuery) params.set('q', debouncedQuery)
     if (interest) params.set('interes', interest)
-    apiFetch<{ total: number; datos: UsuarioRow[] }>(`/datos/usuarios?${params}`, token)
+    const path = `/datos/usuarios?${params}`
+    setLoading(!getPrefetchedData(path, token))
+    setError('')
+    apiFetch<{ total: number; datos: UsuarioRow[] }>(path, token)
       .then(result => { if (active) { setRows(result.datos); setTotal(result.total) } })
       .catch(reason => { if (active) { setRows([]); setError(reason instanceof Error ? reason.message : 'No se pudieron cargar los usuarios.') } })
       .finally(() => { if (active) setLoading(false) })
@@ -232,9 +234,9 @@ function RetentionSection({ token, statuses, format }: { token: string; statuses
   ]
 
   return <div className="retention-section space-y-4">
-    <div className="dashboard-intro mb-1"><p className="section-eyebrow text-sm text-emerald-300">COMMUNITY 360 <span aria-hidden="true">/</span> RETENCIÓN</p><h2 className="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-3xl">Seguimiento de usuarios</h2><p className="mt-2 text-sm text-slate-400">Revisa primero el grupo en riesgo y su última actividad. Los estados provienen del archivo importado; no se recalculan al registrar interacciones.</p></div>
+    <div className="dashboard-intro mb-1"><p className="section-eyebrow text-sm text-emerald-300">COMMUNITY 360 <span aria-hidden="true">/</span> RETENCIÓN</p><h2 className="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-3xl">Seguimiento de usuarios</h2><p className="mt-2 text-sm text-slate-400">Revisa primero el grupo en riesgo y su última actividad. Los estados provienen del archivo importado; no se recalculan al registrar interacciones.</p><p className="data-note mt-3">«En riesgo» es una clasificación del archivo de origen para priorizar una revisión; no predice que la persona vaya a abandonar la comunidad.</p></div>
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-      {pills.map(pill => <button key={pill.key} type="button" onClick={() => { setGrupo(pill.key as 'activo' | 'en_riesgo' | 'inactivo'); setOffset(0) }} aria-pressed={grupo === pill.key} className={`reveal-card rounded-2xl border p-5 text-left transition-all ${RETENTION_TONES[pill.tone]} ${grupo === pill.key ? 'ring-2 ring-white/40' : 'opacity-75 hover:opacity-100'}`}><p className="text-sm font-medium opacity-90">{pill.label}</p><p className="mt-3 font-code text-3xl font-semibold tracking-tight text-white">{pill.value === undefined ? '—' : format.format(pill.value)}</p><p className="mt-2 text-xs opacity-80">{pill.hint}</p></button>)}
+      {pills.map(pill => <button key={pill.key} type="button" onClick={() => { setGrupo(pill.key as 'activo' | 'en_riesgo' | 'inactivo'); setOffset(0) }} aria-pressed={grupo === pill.key} className={`retention-card rounded-2xl border p-5 text-left ${RETENTION_TONES[pill.tone]}`}><p className="text-sm font-medium">{pill.label}</p><p className="mt-3 font-code text-3xl font-semibold tracking-tight">{pill.value === undefined ? '—' : format.format(pill.value)}</p><p className="mt-2 text-xs">{pill.hint}</p></button>)}
     </div>
     <Card className="flex flex-wrap gap-3 p-4"><label className="text-xs text-slate-300">Buscar alias o ID<input className="interaction-filter-control" type="search" value={query} onChange={e => { setQuery(e.target.value); setOffset(0) }} placeholder="Alias o ID" /></label><label className="text-xs text-slate-300">Interés<select className="interaction-filter-control" value={interest} onChange={e => { setInterest(e.target.value); setOffset(0) }}><option value="">Todos</option>{interestOptions.map(item => <option key={item}>{item}</option>)}</select></label><label className="text-xs text-slate-300">Por página<select className="interaction-filter-control" value={limit} onChange={e => { setLimit(Number(e.target.value)); setOffset(0) }}><option value={25}>25</option><option value={50}>50</option></select></label></Card>
     {error && <div role="alert" className="rounded-lg border border-red-500/30 bg-red-950/30 px-4 py-3 text-sm text-red-200">{error}</div>}
@@ -321,6 +323,21 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
     return () => { controller.abort(); window.clearTimeout(timer) }
   }, [token, reload])
 
+  useEffect(() => {
+    // El Resumen inicia sus consultas primero; poco después se preparan las
+    // demás vistas en paralelo para acelerar un cambio temprano de sección.
+    const timer = window.setTimeout(() => {
+      for (const path of ['/dashboard/v2/participacion?', '/dashboard/v2/conversaciones?', '/dashboard/v2/eventos?', '/dashboard/calidad', INITIAL_RISK_PATH, '/dashboard/eventos', '/dashboard/explorar?agrupar_por=canal']) {
+        void prefetchData(path, token).catch(() => {})
+      }
+      void Promise.allSettled([
+        import('./sections/ParticipationSection'), import('./sections/ConversationsSection'),
+        import('./sections/EventsSection'), import('./sections/QualitySection'),
+      ])
+    }, 300)
+    return () => window.clearTimeout(timer)
+  }, [token, reload])
+
   const format = useMemo(() => new Intl.NumberFormat('es-MX'), [])
   const summary = data?.summary
   const navGroups: { label: string; items: { id: typeof activeSection; label: string; icon: typeof Home }[] }[] = [
@@ -345,7 +362,7 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
     <a href="#dashboard-main" className="skip-link">Saltar al contenido principal</a>
     <main id="dashboard-main" tabIndex={-1} className="dashboard-shell min-h-screen">
     <header className="dashboard-header sticky top-0 z-10 border-b">
-      <div className="dashboard-header-inner mx-auto flex max-w-[1760px] items-center justify-between gap-3 px-4 sm:px-7 lg:px-9">
+      <div className="dashboard-header-inner mx-auto flex max-w-[1480px] items-center justify-between gap-3 px-4 sm:px-7 lg:px-9">
         <div className="flex items-center gap-2.5"><div className="brand-mark grid h-8 w-8 place-items-center rounded-xl"><Activity size={17} /></div><p className="text-sm font-semibold tracking-wide text-white">Community <span style={{ color: 'var(--accent)' }}>360</span></p></div>
         <div className="flex items-center gap-3"><Button variant="ghost" ariaLabel="Cerrar sesión" onClick={onLogout}><LogOut size={15} /><span className="hidden sm:inline">Cerrar sesión</span></Button></div>
       </div>
@@ -357,28 +374,28 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
           <p className="sidebar-label">{group.label}</p>
           {group.items.map(({ id, label, icon: Icon }) => <button key={id} type="button" onClick={() => navigate(id)} aria-current={activeSection === id ? 'page' : undefined} className={`section-nav-item ${activeSection === id ? 'section-nav-active' : ''}`}><Icon className="nav-icon" size={18} strokeWidth={1.8} /><span>{label}</span></button>)}
         </div>)}
-      </nav>
+      </nav><p className="sidebar-status">Datos históricos de la comunidad</p>
     </aside>
     <div className="dashboard-content px-4 py-7 sm:px-7 sm:py-9 lg:px-10">
       <section key={activeSection} className="section-panel" aria-label={sections.find(section => section.id === activeSection)?.label}>
-      {activeSection === 'resumen' && <div className="dashboard-intro mb-7 flex flex-wrap items-end justify-between gap-4"><div><p className="section-eyebrow text-sm text-emerald-300">COMMUNITY 360 <span aria-hidden="true">/</span> RESUMEN</p><h2 className="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-3xl">La actividad de tu comunidad</h2><p className="mt-2 text-sm text-slate-400">Prioriza la revisión de usuarios y temas. Cada señal indica el alcance de sus datos.</p></div><Button variant="ghost" onClick={() => setReload(value => value + 1)}>Actualizar datos</Button></div>}
+      {activeSection === 'resumen' && <div className="dashboard-intro mb-7 flex flex-wrap items-end justify-between gap-4"><div><p className="section-eyebrow text-sm text-emerald-300">COMMUNITY 360 <span aria-hidden="true">/</span> RESUMEN</p><h2 className="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-3xl">La actividad de tu comunidad</h2><p className="mt-2 text-sm text-slate-400">Prioriza la revisión de usuarios y temas. Cada señal indica el alcance de sus datos.</p></div><Button variant="ghost" onClick={() => { clearPrefetchedData(); setReload(value => value + 1) }}>Actualizar datos</Button></div>}
       {(waking || (!data && !error)) && <p role="status" className="mb-5 text-sm text-slate-400">{waking ? 'Esperando respuesta del servidor…' : 'Cargando indicadores…'}</p>}
       {error && <div role="alert" className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-500/30 bg-red-950/30 px-4 py-3 text-sm text-red-200"><span>{error}</span><button onClick={() => setReload(value => value + 1)} className="cursor-pointer font-semibold text-white underline underline-offset-4">Reintentar</button></div>}
       {activeSection === 'resumen' && <>
       <div className="signal-grid grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <Card style={{ '--stagger-index': 0 } as CSSProperties} className="reveal-card p-5">
+        <Card style={{ '--stagger-index': 0 } as CSSProperties} className="signal-card signal-card-activity p-5">
           <div className="flex items-start justify-between"><div><p className="text-sm font-medium text-slate-200">Participantes</p><p className="mt-0.5 text-xs text-slate-500">30 días hasta el último registro</p></div><span className="grid h-9 w-9 place-items-center rounded-lg bg-emerald-500/10 text-emerald-300"><Activity size={18} /></span></div>
           <p className="mt-4 font-code text-3xl font-medium tracking-tight text-white">{summary ? format.format(summary.participantes) : '—'}</p>
           <p className="mt-1 text-xs text-slate-500">personas con al menos una interacción</p><p className="mt-2 text-xs text-slate-400">{activity.period ?? 'Sin fechas registradas'}</p><p className="mt-2 text-xs text-slate-400">{data ? `${format.format(activity.current)} interacciones en el periodo` : 'Cargando interacciones…'}</p><button type="button" onClick={() => navigate('participacion')} className="signal-link mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-300 hover:text-emerald-200">Ver participación <ArrowRight size={14} /></button>
         </Card>
-        <Card style={{ '--stagger-index': 1 } as CSSProperties} className="reveal-card p-5">
+        <Card style={{ '--stagger-index': 1 } as CSSProperties} className="signal-card signal-card-risk p-5">
           <div className="flex items-start justify-between"><div><p className="text-sm font-medium text-slate-200">Miembros en riesgo</p><p className="mt-0.5 text-xs text-slate-500">Estado registrado en la fuente</p></div><span className="grid h-9 w-9 place-items-center rounded-lg bg-amber-500/10 text-amber-300"><ShieldAlert size={18} /></span></div>
           <p className="mt-4 font-code text-3xl font-medium text-white">{data ? format.format(retention.enRiesgo) : '—'}</p><p className="mt-1 text-xs text-slate-400">de {data ? format.format(retention.total) : '—'} miembros importados</p>
           {data && retention.total > 0 && <div className="mt-3 flex h-2 overflow-hidden rounded-full bg-slate-800" role="img" aria-label={`Activos ${retention.activo}, en riesgo ${retention.enRiesgo}, inactivos ${retention.inactivo}`}><span className="bg-emerald-500" style={{ width: `${100 * retention.activo / retention.total}%` }} /><span className="bg-amber-400" style={{ width: `${100 * retention.enRiesgo / retention.total}%` }} /><span className="bg-rose-500" style={{ width: `${100 * retention.inactivo / retention.total}%` }} /></div>}
-          <p className="mt-2 text-xs text-slate-400">Activos {retention.activo} · Inactivos {retention.inactivo}</p>
+          <p className="mt-2 text-xs text-slate-400">Activos {retention.activo} · Inactivos {retention.inactivo}</p><p className="mt-2 text-xs text-slate-500">Clasificación importada para revisión; no predice abandono.</p>
           <button type="button" onClick={() => navigate('retencion')} className="signal-link mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-amber-300 hover:text-amber-200">Ver usuarios en riesgo <ArrowRight size={14} /></button>
         </Card>
-        <Card style={{ '--stagger-index': 2 } as CSSProperties} className="reveal-card p-5">
+        <Card style={{ '--stagger-index': 2 } as CSSProperties} className="signal-card signal-card-climate p-5">
           <div className="flex items-start justify-between"><div><p className="text-sm font-medium text-slate-200">Interacciones negativas</p><p className="mt-0.5 text-xs text-slate-500">En el mismo periodo de 30 días</p></div><span className="grid h-9 w-9 place-items-center rounded-lg bg-rose-500/10 text-rose-300"><AlertTriangle size={18} /></span></div>
           <p className="mt-4 font-code text-3xl font-medium tracking-tight text-white">{data && climate.total > 0 ? `${climate.pctNeg.toFixed(1)}%` : '—'}</p>
           <p className="mt-1 text-xs text-slate-500">interacciones negativas entre las valoradas</p><p className="mt-2 text-xs text-slate-400">{climate.total > 0 ? `${format.format(climate.negativo)} de ${format.format(climate.total)} interacciones valoradas. Revisar el contenido antes de moderar.` : 'Sin interacciones valoradas para evaluar.'}</p><p className="mt-1 text-xs text-slate-400">Sin valoración: {data ? format.format(climate.sinValoracion) : '—'}</p>
@@ -405,6 +422,6 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
 
 export default function App() {
   const [token, setToken] = useState(() => localStorage.getItem(TOKEN_KEY))
-  const logout = useCallback(() => { localStorage.removeItem(TOKEN_KEY); setToken(null) }, [])
+  const logout = useCallback(() => { clearPrefetchedData(); localStorage.removeItem(TOKEN_KEY); setToken(null) }, [])
   return token ? <Dashboard token={token} onLogout={logout} /> : <Login onLogin={setToken} />
 }

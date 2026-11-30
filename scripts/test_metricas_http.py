@@ -30,4 +30,18 @@ with patch.object(db, 'fetch_one', return_value={'total_usuarios': 0, 'total_int
     assert response.status_code == 200
     assert response.json()['participantes_30d'] == 0
     assert response.json()['sentimiento_promedio'] is None
-print('PASS local HTTP: authentication, null category/filter, invalid filter, empty KPI response')
+# El CRUD se demuestra por Postman; el dashboard no lo expone. Un token de otro
+# rol no debe poder escribir ni llegar a la base de datos.
+reader = {'Authorization': f"Bearer {security.create_token('local-test', 'moderador')}"}
+admin = {'Authorization': f"Bearer {security.create_token('local-test', 'administrador')}"}
+with patch.object(db, 'connection') as connection:
+    assert client.post('/datos/interacciones', json={'id_usuario': 'U000001'}, headers=reader).status_code == 403
+    assert client.put('/datos/interacciones/I-test', json={'texto': 'prueba'}, headers=reader).status_code == 403
+    assert client.delete('/datos/interacciones/I-test', headers=reader).status_code == 403
+    connection.assert_not_called()
+    cursor = connection.return_value.__enter__.return_value.cursor.return_value.__enter__.return_value
+    cursor.fetchone.return_value = None
+    assert client.delete('/datos/interacciones/I-test', headers=admin).status_code == 404
+    connection.assert_called_once()
+
+print('PASS local HTTP: authentication, null category/filter, invalid filter, empty KPI response, admin-only writes')

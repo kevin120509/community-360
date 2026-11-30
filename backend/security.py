@@ -63,6 +63,13 @@ def get_current_user(cred: HTTPAuthorizationCredentials = Depends(_bearer)) -> d
     return {"usuario": carga.get("sub"), "rol": carga.get("rol")}
 
 
+def require_admin(usuario: dict = Depends(get_current_user)) -> dict:
+    """Restringe las escrituras REST al único rol operativo del proyecto."""
+    if usuario.get("rol") != "administrador":
+        raise HTTPException(status_code=403, detail="No tienes permiso para modificar interacciones")
+    return usuario
+
+
 def usuario_de_token(token: str):
     """Valida un token suelto (usado por el WebSocket, que recibe el token por query).
     Devuelve el usuario o None si es invalido/expirado."""

@@ -1,6 +1,6 @@
 # Propuesta para revisar las métricas de Community 360 desde el rol administrador
 
-**Estado:** propuesta para análisis de Claude y revisión del profesor/usuario. No es un requerimiento aprobado y no autoriza modificar la interfaz, API, consultas, esquema o reglas de negocio.
+**Estado:** antecedente del 2026-11-24. El análisis se entregó después en `ANALISIS_METRICAS_ADMIN.md` y la propuesta de tablero se implementó el 2026-11-26 según el historial de Claude. Los apartados siguientes conservan la propuesta original, no describen todos los cambios posteriores. Para el estado vigente, leer el inicio de `CLAUDE.md` (actualización 2026-11-27). Esta nota no aprueba nuevos cambios de producto ni resuelve las definiciones de negocio aún pendientes.
 
 ## 1. Pregunta que debe responder el análisis
 

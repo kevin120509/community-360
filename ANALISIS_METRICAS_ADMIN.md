@@ -1,6 +1,6 @@
 # Análisis de métricas para el rol administrador — Community 360 (P-01)
 
-**Estado:** análisis terminado. Es una recomendación; **no** autoriza cambiar interfaz, API, consultas, esquema ni reglas. Responde el pendiente P-01 y la `PROPUESTA_REVISION_METRICAS_ADMIN.md`.
+**Estado del análisis (2026-11-25):** análisis terminado. En ese momento era una recomendación y no autorizaba cambiar interfaz, API, consultas, esquema ni reglas. La propuesta de tablero fue aprobada e implementada posteriormente el 2026-11-26; ver el historial de `CLAUDE.md` y la reconciliación documental P-06, completada el 2026-11-27 en `PENDIENTES_COMMUNITY360.md`. Esta aprobación posterior no resuelve por sí sola las definiciones de negocio que aquí siguen marcadas como pendientes.
 
 **Fecha:** 2026-11-25 · **Autor del análisis:** Claude (dirigido por Kevin).
 
@@ -74,4 +74,4 @@ Leyenda decisión: **Conservar / Redefinir / Mover / Retirar**.
 
 ## 6. Límites
 
-Solo análisis. No se cambió interfaz, API, SQL, esquema, ETL, dependencias ni datos. Las métricas recomendadas y la nueva jerarquía **requieren tu aprobación** antes de implementarse.
+Al redactar este análisis el 2026-11-25 no se cambió interfaz, API, SQL, esquema, ETL, dependencias ni datos; implementar requería aprobación posterior. El historial de Claude registra la implementación del tablero el 2026-11-26. Consultar el estado vigente al inicio de `CLAUDE.md`; las reglas y propuestas no incluidas en esa implementación siguen pendientes y no quedan aprobadas por este documento.

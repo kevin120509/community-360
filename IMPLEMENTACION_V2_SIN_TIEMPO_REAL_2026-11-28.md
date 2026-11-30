@@ -1,6 +1,6 @@
 # Community 360 · implementación funcional V2 sin tiempo real
 
-**Estado:** implementado y verificado localmente el 2026-11-28. **No publicado ni enviado a GitHub.** Kevin aclaró expresamente: «el en vivo se eliminó ese no lo pongas». Esta instrucción sustituye la parte de WebSocket, revisión persistente e invalidación automática del PDF V2.
+**Estado al cerrar el despliegue:** publicado y verificado el 2026-11-28. Commit `a14ae08` enviado a GitHub `main`; Vercel `dpl_4HkMyrYh9JK4bgVByckoLnwzRH7T` READY y Render con rutas V2 activas. Esta actualización de estado se hizo localmente después del push; todavía no está sincronizada en GitHub. Kevin aclaró expresamente: «el en vivo se eliminó ese no lo pongas». Esta instrucción sustituye la parte de WebSocket, revisión persistente e invalidación automática del PDF V2.
 
 ## Código modificado
 
@@ -22,11 +22,12 @@
 - HTTP local con JWT de prueba y base de datos real en **solo lectura**: cuatro rutas V2 y dos listados responden 200; sin JWT se rechaza. Resumen y Participación: 207 interacciones / 136 participantes en la ventana de 30 días. Sus sumas diarias, semanales, por canal, tipo y 168 celdas del mapa cuadran. Temas y sentimientos suman 207. Intereses de Eventos suman 1,068 usuarios, 249 con asistencia previa y 496 asistencias históricas; la actividad contiene 30 conversaciones de eventos y 6 RSVP de cualquier tema. La búsqueda sin coincidencias, paginación, filtro exacto de tema y filtros inválidos se comprobaron. No se hicieron POST, PUT ni DELETE.
 - Navegador local con API local y datos reales, token sintético, escritura bloqueada: PASS a 1440 y 375 px en Resumen, Participación, Retención, Conversaciones y Eventos; sin errores JS ni overflow horizontal. Se comprobó el salto Canal → Registros, el detalle de interacción sin ubicación y que el hash `#eventos` resiste recarga. Prueba: `C:/Users/kevin/Documents/Codex/2026-11-23/busc/community360-v2-browser-test.cjs`; capturas locales en esa misma carpeta.
 - `git diff --check`: PASS. Los avisos de conversión LF/CRLF pertenecen al entorno Windows.
+- Producción: Vercel sirve el bundle `index-DeENOGpI.js` (ruta V2, URL de Render, sin WebSocket). HTTP autenticado de solo lectura PASS en las cuatro rutas V2 y listado de riesgo. Chrome de producción a 1440 y 375 px PASS con escritura bloqueada: cinco secciones, salto Canal → Registros, detalle, enlaces directos y recarga, sin errores JavaScript ni overflow.
 
 ## Límites y siguientes decisiones
 
 1. **Alcance de Eventos:** la tabla `interacciones` sí permite contar por día el tema `eventos_convenciones` y el tipo `rsvp_evento`; el catálogo contiene ambos. Los seis RSVP actuales corresponden a otros temas y se presentan como serie separada. No existe una entidad de eventos individuales, fechas programadas ni asistentes confirmados; el panel no afirma esos datos. Solo haría falta un modelo nuevo si se solicita ese nivel de gestión.
 2. **Sin tiempo real por decisión de Kevin.** Los datos se vuelven a pedir al abrir la vista, cambiar filtros o usar «Actualizar datos» en Resumen. Las pruebas T01–T07 del PDF que exigían actualización automática por WebSocket ya no son criterios aplicables. Los endpoints CRUD de Postman siguen existiendo, sin botón CRUD en el panel.
 3. **Roles:** la API sigue usando JWT válido como requisito de lectura y escritura. No se cambió el modelo de permisos porque no hay una política de roles confirmada para esta nueva versión. Conviene definirla antes de restringir o ampliar escrituras.
-4. **Publicación pendiente:** este trabajo está local. `AGENTS.md` exige OK específico de Kevin para cada push y cada despliegue. Al publicar, desplegar backend primero (las nuevas rutas son aditivas) y luego frontend; repetir revisión de las rutas y vistas en Vercel/Render.
+4. **Publicación completada:** Kevin autorizó este push y los despliegues. GitHub `main`, Render y Vercel quedaron verificados. No asumir que esta autorización cubre futuros cambios o despliegues.
 5. El repositorio ya contenía documentos modificados y archivos no rastreados antes de esta tarea; se preservaron. Al preparar un commit, incluir únicamente los archivos de este hito y la documentación de continuidad.

@@ -325,10 +325,10 @@ def listar_dispositivos():
 
 # ---------------------------------------------------------------------------
 # Administracion de interacciones (Fase 4 "administrar" + demo de la Fase 5).
-# Pensado para operarse desde Postman: al crear/editar/borrar, los KPIs del
-# WebSocket se recalculan desde la base y el tablero lo refleja en vivo.
+# Pensado para probarse desde Postman; el tablero no incluye formularios CRUD.
+# Solo el rol administrador puede modificar registros.
 # ---------------------------------------------------------------------------
-@router.post("/interacciones", status_code=201)
+@router.post("/interacciones", status_code=201, dependencies=[Depends(security.require_admin)])
 def crear_interaccion(payload: InteraccionIn):
     """Crea una interaccion. Valida que el usuario exista; resuelve los
     catalogos por nombre (los crea si son nuevos). Devuelve la interaccion creada."""
@@ -365,7 +365,7 @@ def crear_interaccion(payload: InteraccionIn):
     return _leer_interaccion(id_int)
 
 
-@router.put("/interacciones/{id_interaccion}")
+@router.put("/interacciones/{id_interaccion}", dependencies=[Depends(security.require_admin)])
 def actualizar_interaccion(id_interaccion: str, payload: InteraccionUpdate):
     """Modifica solo los campos enviados. 404 si la interaccion no existe."""
     campos = payload.model_dump(exclude_unset=True)
@@ -396,7 +396,7 @@ def actualizar_interaccion(id_interaccion: str, payload: InteraccionUpdate):
     return _leer_interaccion(id_interaccion)
 
 
-@router.delete("/interacciones/{id_interaccion}")
+@router.delete("/interacciones/{id_interaccion}", dependencies=[Depends(security.require_admin)])
 def eliminar_interaccion(id_interaccion: str):
     """Borra una interaccion (y su ubicacion asociada). 404 si no existe."""
     with db.connection() as conn:

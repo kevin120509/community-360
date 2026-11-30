@@ -4,6 +4,38 @@ const env = (import.meta as unknown as { env?: Record<string, string | undefined
 // Vite reenvía /api a Render en desarrollo; las URLs explícitas conservan prioridad.
 export const API_URL = env.VITE_API_URL?.trim() || (env.DEV ? '/api' : 'http://localhost:8000')
 
+// Solo respuestas agregadas o la primera página de Retención. La caché vive en
+// memoria, se separa por sesión y caduca pronto; filtros y detalles siguen en vivo.
+const DEFAULT_PATHS = new Set([
+  '/dashboard/v2/participacion?',
+  '/dashboard/v2/conversaciones?',
+  '/dashboard/v2/eventos?',
+  '/dashboard/calidad',
+  '/dashboard/eventos',
+  '/dashboard/explorar?agrupar_por=canal',
+  '/datos/usuarios?estatus=en_riesgo&orden=fecha_ingreso&limit=25&offset=0',
+])
+const CACHE_MS = 60_000
+const cached = new Map<string, { value?: unknown; until: number; pending?: Promise<unknown> }>()
+let cacheOwner: string | null = null
+let cacheGeneration = 0
+
+function useSessionCache(token: string) {
+  if (cacheOwner !== token) { cached.clear(); cacheOwner = token; cacheGeneration++ }
+}
+
+export function clearPrefetchedData() { cached.clear(); cacheGeneration++ }
+
+export function getPrefetchedData<T>(path: string, token: string): T | null {
+  if (cacheOwner !== token) return null
+  const entry = cached.get(path)
+  return entry && entry.until > Date.now() && entry.value !== undefined ? entry.value as T : null
+}
+
+export function prefetchData(path: string, token: string): Promise<unknown> {
+  return apiFetch(path, token)
+}
+
 export type Kpis = {
   participantes_30d?: number
   total_usuarios: number
@@ -92,6 +124,33 @@ function unavailableError() {
 }
 
 export async function apiFetch<T>(path: string, token: string, init?: RequestInit): Promise<T> {
+  useSessionCache(token)
+  const cacheable = DEFAULT_PATHS.has(path) && init?.cache !== 'no-store'
+  if (cacheable) {
+    const entry = cached.get(path)
+    if (entry?.until && entry.until > Date.now() && entry.value !== undefined) return entry.value as T
+    if (entry?.pending) return entry.pending as Promise<T>
+  }
+  const generation = cacheGeneration
+  const request = fetchJson<T>(path, token, init)
+  if (!cacheable) return request
+  // Una petición con AbortSignal pertenece a una vista montada: no se comparte
+  // hasta terminar, para que al salir de ella no cancele el precargado global.
+  if (init?.signal) {
+    return request.then(value => { if (cacheOwner === token && generation === cacheGeneration) cached.set(path, { value, until: Date.now() + CACHE_MS }); return value })
+  }
+  const pending = request.then(value => {
+    if (cacheOwner === token && generation === cacheGeneration) cached.set(path, { value, until: Date.now() + CACHE_MS })
+    return value
+  }, reason => {
+    if (cached.get(path)?.pending === pending) cached.delete(path)
+    throw reason
+  })
+  cached.set(path, { until: 0, pending })
+  return pending
+}
+
+async function fetchJson<T>(path: string, token: string, init?: RequestInit): Promise<T> {
   let response: Response
   try {
     response = await fetch(`${API_URL}${path}`, {
@@ -138,5 +197,6 @@ export async function apiSend<T>(path: string, token: string, method: 'POST' | '
     } catch { /* respuesta sin cuerpo JSON */ }
     throw new Error(detail || 'No se pudo completar la operación. Inténtalo de nuevo.')
   }
+  clearPrefetchedData()
   return response.json() as Promise<T>
 }

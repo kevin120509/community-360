@@ -3,14 +3,14 @@
 // limpió y por qué se rechazaron los demás. Datos REALES de bitacora_carga y
 // cuarentena_interacciones.
 import { useEffect, useState } from 'react'
-import { apiFetch, type CalidadPayload } from '../lib/api'
+import { apiFetch, clearPrefetchedData, getPrefetchedData, type CalidadPayload } from '../lib/api'
 import { formatMotivo } from '../lib/labels'
 import { Card, EmptyChart } from '../shared'
 
 const nf = new Intl.NumberFormat('es-MX')
 
 export default function QualitySection({ token }: { token: string; reducedMotion: boolean }) {
-  const [data, setData] = useState<CalidadPayload | null>(null)
+  const [data, setData] = useState<CalidadPayload | null>(() => getPrefetchedData<CalidadPayload>('/dashboard/calidad', token))
   const [error, setError] = useState('')
   const [reload, setReload] = useState(0)
 
@@ -41,7 +41,7 @@ export default function QualitySection({ token }: { token: string; reducedMotion
         <h2 className="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-3xl">Qué tan completa es la carga</h2>
         <p className="mt-2 max-w-2xl text-sm text-slate-400">Cuántos registros llegaron del origen, cuántos se aceptaron al limpiarlos y por qué se rechazaron los demás. Son los números reales de la última carga del ETL.</p>
       </div>
-      <button type="button" onClick={() => setReload(v => v + 1)} className="text-xs font-semibold text-emerald-300 hover:text-emerald-200">Actualizar</button>
+      <button type="button" onClick={() => { clearPrefetchedData(); setReload(v => v + 1) }} className="text-xs font-semibold text-emerald-300 hover:text-emerald-200">Actualizar</button>
     </div>
 
     {error && <div role="alert" className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-500/30 bg-red-950/30 px-4 py-3 text-sm text-red-200"><span>{error}</span><button onClick={() => setReload(v => v + 1)} className="font-semibold text-white underline underline-offset-4">Reintentar</button></div>}
@@ -91,9 +91,9 @@ export default function QualitySection({ token }: { token: string; reducedMotion
         <p className="text-sm font-semibold text-slate-100">Qué se corrigió durante la limpieza</p>
         <p className="mt-1 text-xs text-slate-500">Ajustes del ETL antes de guardar los datos</p>
         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <div className="rounded-xl border border-slate-800/80 bg-[#19251E] p-4"><p className="font-code text-2xl font-semibold text-white">{nf.format(limpieza.duplicados_eliminados)}</p><p className="mt-1 text-xs text-slate-400">Duplicados eliminados</p></div>
-          <div className="rounded-xl border border-slate-800/80 bg-[#19251E] p-4"><p className="font-code text-2xl font-semibold text-white">{nf.format(limpieza.nulos_normalizados)}</p><p className="mt-1 text-xs text-slate-400">Valores vacíos normalizados</p></div>
-          <div className="rounded-xl border border-slate-800/80 bg-[#19251E] p-4"><p className="font-code text-2xl font-semibold text-white">{nf.format(limpieza.sin_ubicacion_por_consentimiento)}</p><p className="mt-1 text-xs text-slate-400">Sin ubicación por privacidad</p></div>
+          <div className="rounded-xl border border-slate-800/80 bg-[var(--surface)] p-4"><p className="font-code text-2xl font-semibold text-white">{nf.format(limpieza.duplicados_eliminados)}</p><p className="mt-1 text-xs text-slate-400">Duplicados eliminados</p></div>
+          <div className="rounded-xl border border-slate-800/80 bg-[var(--surface)] p-4"><p className="font-code text-2xl font-semibold text-white">{nf.format(limpieza.nulos_normalizados)}</p><p className="mt-1 text-xs text-slate-400">Valores vacíos normalizados</p></div>
+          <div className="rounded-xl border border-slate-800/80 bg-[var(--surface)] p-4"><p className="font-code text-2xl font-semibold text-white">{nf.format(limpieza.sin_ubicacion_por_consentimiento)}</p><p className="mt-1 text-xs text-slate-400">Sin ubicación por privacidad</p></div>
         </div>
       </Card>}
     </> : !error && <EmptyChart loaded={!!data} />}
